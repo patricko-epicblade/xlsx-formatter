@@ -274,8 +274,9 @@ test('regression: POST /format still formats an uploaded xlsx', async () => {
   assert.equal(sheet.getCell('A2').value, 'Period: 2026-01 through 2026-02');
   assert.equal(sheet.getCell('A3').value, 'Part');
   assert.equal(fillOf(sheet.getCell('A3')), 'FFBFBFBF');
-  assert.equal(sheet.getCell('D4').value, 5);
-  assert.equal(fillOf(sheet.getCell('D4')), 'FFE2F0D9');
+  assert.equal(sheet.getCell('C4').value, 5);
+  assert.equal(sheet.getCell('B3').value, 'Description', 'Company column removed');
+  assert.equal(fillOf(sheet.getCell('C4')), 'FFE2F0D9');
 
   // Missing file still 400
   const bad = await fetch(base + '/format', { method: 'POST', body: new FormData() });
@@ -296,8 +297,8 @@ test('customer usage: columns fit their content, descriptions wrap, double rows,
   const { sheet } = await loadSheet(res);
   // Part fits 'P-1' (with the 12 minimum); Description caps at 60 and wraps
   assert.equal(sheet.getColumn(1).width, 12);
-  assert.equal(sheet.getColumn(3).width, 60);
-  assert.equal(sheet.getCell('C4').alignment.wrapText, true);
+  assert.equal(sheet.getColumn(2).width, 60);
+  assert.equal(sheet.getCell('B4').alignment.wrapText, true);
   assert.equal(sheet.getRow(1).height, 48);
   assert.equal(sheet.getRow(3).height, 30);
   assert.equal(sheet.getRow(4).height, 30);

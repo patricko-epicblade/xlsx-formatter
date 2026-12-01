@@ -73,6 +73,13 @@ app.post('/format', upload.single('file'), async (req, res) => {
     const reportEnd = req.body.reportEnd || '';
     const outputFileName = req.body.outputFileName || 'report.xlsx';
 
+    // Remove the Company column (Patrick, 2026-12-01): each report is one
+    // customer and the name is in the title, so the column only left a blank gap.
+    for (let col = sheet.columnCount; col >= 1; col--) {
+      const h = sheet.getCell(1, col).value;
+      if (h != null && /^company$/i.test(String(h).trim())) sheet.spliceColumns(col, 1);
+    }
+
     // Insert top rows
     sheet.spliceRows(
       1,
