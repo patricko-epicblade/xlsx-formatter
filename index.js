@@ -5,6 +5,48 @@ const ExcelJS = require('exceljs');
 const app = express();
 const upload = multer();
 
+// Customer Usage layout (Erin's changes, 2026-12-01)
+// Columns size to their content; descriptions wrap and rows grow to show all of it.
+const DESC_MIN_WIDTH = 20;
+const DESC_MAX_WIDTH = 60; // ~420 px: longer descriptions wrap onto more lines
+const PART_MIN_WIDTH = 12;
+const BOLD_FACTOR = 1.1; // part numbers are bold, so a little wider per character
+const ROW_HEIGHT_FACTOR = 2;
+const BASE_ROW_HEIGHT = 15; // Excel's default row height in points (11 pt font)
+const MAX_COL_WIDTH = 255; // Excel's largest column width
+
+// How many lines a wrapped cell needs at a column width (rough: one width
+// unit is about one character; words that don't fit move to the next line).
+function wrappedLines(value, width) {
+  const text = value == null ? '' : String(value);
+  if (!text) return 1;
+  // A width unit is one digit; letters run a bit wider, so count 85% of it
+  // (a row slightly too tall beats a description cut off).
+  const perLine = Math.max(1, Math.floor((width || 10) * 0.85) - 1);
+  let lines = 0;
+  for (const para of text.split(/\r?\n/)) {
+    let used = 0;
+    let count = 1;
+    for (const word of para.split(/\s+/).filter(Boolean)) {
+      const len = word.length;
+      if (used === 0) {
+        used = len;
+      } else if (used + 1 + len <= perLine) {
+        used += 1 + len;
+      } else {
+        count++;
+        used = len;
+      }
+      while (used > perLine) {
+        count++;
+        used -= perLine;
+      }
+    }
+    lines += count;
+  }
+  return Math.max(1, lines);
+}
+
 // Health check route
 app.get('/', (req, res) => {
   res.status(200).send('XLSX formatter is running');
@@ -145,7 +187,9 @@ app.post('/format', upload.single('file'), async (req, res) => {
         }
 
         // Default alignment
-        if (info.isPartColumn || info.isCompanyColumn || info.isDescriptionColumn) {
+        if (info.isDescriptionColumn) {
+          cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+        } else if (info.isPartColumn || info.isCompanyColumn) {
           cell.alignment = { horizontal: 'left', vertical: 'middle' };
         } else if (typeof cell.value === 'number') {
           cell.alignment = { horizontal: 'right', vertical: 'middle' };
@@ -200,18 +244,22 @@ app.post('/format', upload.single('file'), async (req, res) => {
       const info = columnInfo[col];
       const column = sheet.getColumn(col);
 
-      // Part column: wide enough so text stays inside column A
+      // Part column (Patrick, 2026-12-01): fits the longest part number, bold
+      // text included. Title rows are skipped (they're merged across the sheet).
       if (info.isPartColumn) {
         let maxLength = 0;
-        column.eachCell({ includeEmpty: true }, (cell) => {
+        column.eachCell({ includeEmpty: true }, (cell, rowNumber) => {
+          if (rowNumber < headerRowIndex) return;
           const text = cell.value == null ? '' : String(cell.value);
           maxLength = Math.max(maxLength, text.length);
         });
-        column.width = Math.max(35, maxLength + 2);
+        column.width = Math.min(Math.max(PART_MIN_WIDTH, Math.ceil(maxLength * BOLD_FACTOR) + 3), MAX_COL_WIDTH);
         continue;
       }
 
-      // Description column: left aligned, wide enough to read, capped
+      // Description column (Erin + Patrick, 2026-12-01): every description is
+      // always fully visible. The column fits the longest description up to
+      // DESC_MAX_WIDTH; longer ones wrap and their row grows (row heights below).
       if (info.isDescriptionColumn) {
         let maxLength = 0;
         column.eachCell({ includeEmpty: true }, (cell, rowNumber) => {
@@ -219,7 +267,7 @@ app.post('/format', upload.single('file'), async (req, res) => {
           const text = cell.value == null ? '' : String(cell.value);
           maxLength = Math.max(maxLength, text.length);
         });
-        column.width = Math.max(20, Math.min(maxLength + 2, 50));
+        column.width = Math.max(DESC_MIN_WIDTH, Math.min(maxLength + 3, DESC_MAX_WIDTH));
         continue;
       }
 
@@ -247,6 +295,25 @@ app.post('/format', upload.single('file'), async (req, res) => {
         maxLength = Math.max(maxLength, text.length);
       });
       column.width = Math.min(Math.max(maxLength + 2, 10), 16);
+    }
+
+    // Row heights (Erin, 2026-12-01): every row double height, and a row grows
+    // when its wrapped description needs more lines. Excel won't auto-fit a row
+    // that has a set height, so the line count is estimated here.
+    sheet.getRow(1).height = 24 * ROW_HEIGHT_FACTOR;
+    sheet.getRow(2).height = 20 * ROW_HEIGHT_FACTOR;
+    const descCols = [];
+    for (let col = 1; col <= lastCol; col++) {
+      if (columnInfo[col].isDescriptionColumn) descCols.push(col);
+    }
+    for (let rowNumber = headerRowIndex; rowNumber <= lastRow; rowNumber++) {
+      let lines = 1;
+      if (rowNumber > headerRowIndex) {
+        for (const col of descCols) {
+          lines = Math.max(lines, wrappedLines(sheet.getCell(rowNumber, col).value, sheet.getColumn(col).width));
+        }
+      }
+      sheet.getRow(rowNumber).height = Math.max(BASE_ROW_HEIGHT * ROW_HEIGHT_FACTOR, lines * BASE_ROW_HEIGHT + 4);
     }
 
     // Auto filter on header row

@@ -282,6 +282,28 @@ test('regression: POST /format still formats an uploaded xlsx', async () => {
   assert.equal(bad.status, 400);
 });
 
+test('customer usage: columns fit their content, descriptions wrap, double rows, long descriptions grow', async () => {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Sheet1');
+  ws.addRow(['Part', 'Company', 'Description', '2026-01', '2026-02', '2026 TOTAL']);
+  ws.addRow(['P-1', 'ACME', 'Short blade', 5, 0, 5]);
+  ws.addRow(['P-2', 'ACME', 'Long description word '.repeat(60).trim(), 1, 2, 3]);
+  const form = new FormData();
+  form.append('file', new Blob([Buffer.from(await wb.xlsx.writeBuffer())]), 'in.xlsx');
+  form.append('outputFileName', 'out.xlsx');
+  const res = await fetch(base + '/format', { method: 'POST', body: form });
+  assert.equal(res.status, 200);
+  const { sheet } = await loadSheet(res);
+  // Part fits 'P-1' (with the 12 minimum); Description caps at 60 and wraps
+  assert.equal(sheet.getColumn(1).width, 12);
+  assert.equal(sheet.getColumn(3).width, 60);
+  assert.equal(sheet.getCell('C4').alignment.wrapText, true);
+  assert.equal(sheet.getRow(1).height, 48);
+  assert.equal(sheet.getRow(3).height, 30);
+  assert.equal(sheet.getRow(4).height, 30);
+  assert.ok(sheet.getRow(5).height > 30, 'a description longer than the column makes its row taller');
+});
+
 test('long remit-to and address lines wrap across A:H instead of clipping', async () => {
   const longRemit = 'Remit by ACH to Example Bank, routing 000000000, account 000000000, ' + 'reference the invoice number. '.repeat(5);
   const longAddr = '1234 Very Long Street Name Boulevard, Building 7, Suite 900, Some Extremely Long City Name, ST 00000-0000, Country';
