@@ -394,6 +394,7 @@ app.use('/format/ar-overdue', require('./routes/arOverdue'));
 app.use('/format/statement', require('./routes/statement'));
 app.use('/format/closed-fa', require('./routes/closedFa'));
 app.use('/read/closed-fa', require('./routes/closedFaPrevious'));
+app.use('/format/closed-fa-customer', require('./routes/closedFaCustomer'));
 app.use('/format/master-order', require('./routes/masterOrder'));
 app.use('/format/quote-follow-up', require('./routes/quoteFollowUp'));
 app.use('/format/open-orders', require('./routes/openOrders'));

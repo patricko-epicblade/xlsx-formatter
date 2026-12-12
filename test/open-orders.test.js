@@ -21,22 +21,26 @@ const sample = () => ({
   ],
 });
 
-test('open-orders: grouped by customer A-Z, status column, group and grand totals', async () => {
+test('open-orders: flat table sorted by customer A-Z, totals on their own tab', async () => {
   const res = await post('/format/open-orders', sample());
   assert.equal(res.status, 200);
-  const ws = await load(res);
-  assert.equal(ws.name, 'Open Orders');
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(Buffer.from(await res.arrayBuffer()));
+  const ws = wb.worksheets[0];
+  assert.deepEqual(wb.worksheets.map((w) => w.name), ['Open Orders', 'Totals by customer']);
   assert.deepEqual(ws.getRow(3).values.slice(1), ['Customer', 'Estimate status', 'PO #', 'Ship date', 'Amount']);
   const col1 = [];
-  ws.eachRow((r) => col1.push(String(r.getCell(1).value)));
-  assert.ok(col1.indexOf('Acme (2 lines)') < col1.indexOf('Unknown (1 line)') && col1.indexOf('Unknown (1 line)') < col1.indexOf('Zeta Co (1 line)'));
-  assert.ok(col1.includes('Total Acme'));
-  assert.equal(ws.getRow(col1.indexOf('GRAND TOTAL') + 1).getCell(5).value, 180.5);
-  const acme = ws.getRow(col1.indexOf('Acme (2 lines)') + 2);
-  assert.equal(acme.getCell(2).value, 'Accepted');
-  assert.ok(acme.getCell(4).value instanceof Date);
-  assert.equal(ws.getRow(col1.indexOf('Unknown (1 line)') + 2).getCell(1).fill.fgColor.argb, 'FFFFE699');
+  ws.eachRow((r, n) => { if (n > 3) col1.push(String(r.getCell(1).value)); });
+  assert.deepEqual(col1, ['Acme', 'Acme', 'Unknown', 'Zeta Co']);
+  assert.equal(ws.getRow(4).getCell(2).value, 'Accepted');
+  assert.ok(ws.getRow(4).getCell(4).value instanceof Date);
+  assert.equal(ws.getRow(6).getCell(1).fill.fgColor.argb, 'FFFFE699');
   assert.equal(ws.views[0].ySplit, 3);
+  assert.ok(ws.autoFilter);
+  const tot = wb.worksheets[1];
+  assert.deepEqual(tot.getRow(1).values.slice(1), ['Customer', 'Lines', 'Amount']);
+  assert.deepEqual(tot.getRow(2).values.slice(1), ['Acme', 2, 125.5]);
+  assert.deepEqual(tot.getRow(tot.rowCount).values.slice(1), ['GRAND TOTAL', 4, 180.5]);
 });
 
 test('open-orders: empty rows still produce a file; bad bodies give 400', async () => {
@@ -61,17 +65,21 @@ test('customer-list: title, sorted unique names, blank mark column with Dena/Eri
   assert.equal((await post('/format/customer-list', { names: [''] })).status, 400);
 });
 
-test('open-orders: no merged cells from the header row down; noTotal column left out of totals', async () => {
+test('open-orders: merges only on the two title rows; noTotal column left out of totals; notes go to the About tab', async () => {
   const b = sample();
   b.columns.push({ header: 'Estimate total', type: 'money', noTotal: true });
   b.rows.forEach((r) => r.cells.push(1000));
-  b.notes = ['A note under the table'];
-  const ws = await load(await post('/format/open-orders', b));
-  assert.deepEqual(Object.keys(ws._merges).map((k) => ws._merges[k].top), [1, 2]); // only the two title rows
-  const col1 = [];
-  ws.eachRow((r) => col1.push(String(r.getCell(1).value)));
-  assert.equal(ws.getRow(col1.indexOf('GRAND TOTAL') + 1).getCell(6).value, null);
-  assert.equal(ws.getRow(col1.indexOf('GRAND TOTAL') + 1).getCell(5).value, 180.5);
+  b.notes = ['A note for this run'];
+  b.about = { sections: [{ heading: 'Purpose', lines: ['x'] }] };
+  const res = await post('/format/open-orders', b);
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(Buffer.from(await res.arrayBuffer()));
+  for (const w of wb.worksheets.slice(1)) assert.equal(Object.keys(w._merges).length, 0);
+  assert.deepEqual(Object.keys(wb.worksheets[0]._merges).map((k) => wb.worksheets[0]._merges[k].top), [1, 2]);
+  assert.deepEqual(wb.worksheets[1].getRow(1).values.slice(1), ['Customer', 'Lines', 'Amount']);
+  const aboutText = [];
+  wb.worksheets[2].eachRow((r) => aboutText.push(String(r.getCell(1).value)));
+  assert.ok(aboutText.includes('A note for this run'));
 });
 
 test('open-orders: optional last tab "About this report"', async () => {
@@ -80,9 +88,8 @@ test('open-orders: optional last tab "About this report"', async () => {
   const res = await post('/format/open-orders', b);
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(Buffer.from(await res.arrayBuffer()));
-  assert.deepEqual(wb.worksheets.map((w) => w.name), ['Open Orders', 'About this report']);
-  assert.equal(wb.worksheets[1].getCell('A3').value, 'Purpose');
-  assert.equal(Object.keys(wb.worksheets[1]._merges).length, 0);
+  assert.deepEqual(wb.worksheets.map((w) => w.name), ['Open Orders', 'Totals by customer', 'About this report']);
+  assert.equal(wb.worksheets[2].getCell('A3').value, 'Purpose');
   b.about = { sections: [{ heading: 1 }] };
   assert.equal((await post('/format/open-orders', b)).status, 400);
 });

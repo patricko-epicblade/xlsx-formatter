@@ -11,7 +11,7 @@ const TYPES = ['text', 'money', 'number', 'date'];
 // Body: { title, asOfLabel, outputFileName, columns: [{header, type}], rows: [{customer, status, warn?, cells: []}], notes?: [string],
 //        about?: { sections: [{heading, lines: [string]}] } (adds a last tab "About this report") }
 // A column may carry noTotal: true (e.g. an estimate-level amount repeated on several lines) to keep it out of the totals.
-// No merged cells from the header row down (title rows above it may merge) so the table can be sorted.
+// Flat table: no merged cells, band rows or total rows from the header row down (title rows above it may merge); totals live on tab 2.
 function validate(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return 'Body must be a JSON object';
   if (!Array.isArray(body.columns) || body.columns.length === 0) return 'columns must be a non-empty array';
@@ -40,7 +40,7 @@ function validate(body) {
 }
 
 async function build(body) {
-  const cols = [{ header: 'Customer', type: 'text', w: 28 }, { header: 'Estimate status', type: 'text', w: 16 },
+  const cols = [{ header: 'Customer', type: 'text', w: 28 }, { header: 'Estimate status', type: 'text', w: 20 },
     ...body.columns.map((c) => ({ header: c.header, type: c.type || 'text', noTotal: !!c.noTotal, w: c.type === 'money' ? 15 : c.type === 'date' ? 13 : c.type === 'number' ? 11 : 20 }))];
   const N = cols.length;
   const wb = new ExcelJS.Workbook();
@@ -54,11 +54,12 @@ async function build(body) {
   const byStatus = {};
   for (const r of body.rows) { const s = r.status || 'Unknown'; byStatus[s] = (byStatus[s] || 0) + 1; }
 
+  // Rows 1-2 are titles and may merge; from the header row (3) down the table is flat (no merges, no band or total rows) so it sorts and filters.
   sheet.addRow([body.title || 'Open Orders - All Customers']);
   sheet.mergeCells(1, 1, 1, N);
   sheet.getCell(1, 1).font = { bold: true, size: 16 };
   sheet.getRow(1).height = 24;
-  sheet.addRow([`${body.asOfLabel ? `As of ${body.asOfLabel} | ` : ''}${body.rows.length} open lines | ${names.length} customers | ${Object.entries(byStatus).map(([s, n]) => `${s} ${n}`).join(', ')}`]);
+  sheet.addRow([`${body.asOfLabel ? `As of ${body.asOfLabel} | ` : ''}${body.rows.length} open lines | ${names.length} customers | ${Object.entries(byStatus).map(([s, n]) => `${s} ${n}`).join(', ')} | totals by customer are on the next tab`]);
   sheet.mergeCells(2, 1, 2, N);
   sheet.getCell(2, 1).font = { italic: true, size: 11 };
   const header = sheet.addRow(cols.map((c) => c.header));
@@ -74,28 +75,8 @@ async function build(body) {
     else if (type === 'date') { cell.numFmt = DATE_FMT; cell.alignment = { horizontal: 'center', vertical: 'top' }; }
     else cell.alignment = { horizontal: 'left', vertical: 'top', wrapText: true };
   };
-  const hasMoney = cols.some((c) => c.type === 'money' && !c.noTotal);
-  const sums = (rows) => cols.map((c, i) => (c.type === 'money' && !c.noTotal && i >= 2 ? Math.round(rows.reduce((t, r) => t + (typeof r.cells[i - 2] === 'number' ? r.cells[i - 2] : 0), 0) * 100) / 100 : null));
-  const totalRow = (label, rows, fill, border) => {
-    const row = sheet.addRow(sums(rows));
-    row.getCell(1).value = label;
-    row.getCell(2).value = `${rows.length} ${rows.length === 1 ? 'line' : 'lines'}`;
-    for (let n = 1; n <= N; n++) {
-      const c = row.getCell(n);
-      c.font = { bold: true };
-      if (fill) c.fill = SUB_FILL;
-      c.border = border;
-      if (cols[n - 1].type === 'money') { c.numFmt = MONEY; c.alignment = { horizontal: 'right' }; }
-    }
-  };
-
   for (const name of names) {
-    const rows = groups.get(name);
-    const band = sheet.addRow([`${name} (${rows.length} ${rows.length === 1 ? 'line' : 'lines'})`]);
-    band.getCell(1).font = { bold: true, size: 12 };
-    band.getCell(1).alignment = { wrapText: false, vertical: 'middle' };
-    for (let n = 1; n <= N; n++) band.getCell(n).fill = BAND_FILL; // text spills across the empty cells; no merge
-    for (const r of rows) {
+    for (const r of groups.get(name)) {
       const vals = [name, r.status || '', ...cols.slice(2).map((c, i) => {
         const v = r.cells[i];
         if (v == null || v === '') return null;
@@ -106,24 +87,40 @@ async function build(body) {
       cols.forEach((c, i) => fmtCell(row.getCell(i + 1), c.type));
       if (r.warn) for (let n = 1; n <= N; n++) row.getCell(n).fill = WARN_FILL;
     }
-    if (hasMoney) totalRow(`Total ${name}`, rows, true, { top: { style: 'thin' } });
   }
-  if (body.rows.length) {
-    if (hasMoney) totalRow('GRAND TOTAL', body.rows, false, { top: { style: 'medium' } });
-    for (const t of body.notes || []) {
-      const note = sheet.addRow([t]);
-      note.getCell(1).font = { italic: true, size: 10 };
-      note.getCell(1).alignment = { wrapText: false, vertical: 'top' }; // spills across; no merge
-    }
-  }
+  if (body.rows.length) sheet.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3, column: N } };
   sheet.views = [{ state: 'frozen', ySplit: 3 }];
-  if (body.about && body.about.sections.length) {
+
+  // Totals by customer: its own flat tab.
+  const moneyCols = cols.map((c, i) => ({ c, i })).filter((x) => x.i >= 2 && x.c.type === 'money' && !x.c.noTotal);
+  const tot = wb.addWorksheet('Totals by customer');
+  styleHeaderRow(tot.addRow(['Customer', 'Lines', ...moneyCols.map((x) => x.c.header)]));
+  tot.getColumn(1).width = 34; tot.getColumn(2).width = 9;
+  moneyCols.forEach((x, k) => { tot.getColumn(3 + k).width = 16; });
+  const sumOf = (rows, i) => Math.round(rows.reduce((t, r) => t + (typeof r.cells[i - 2] === 'number' ? r.cells[i - 2] : 0), 0) * 100) / 100;
+  const addTot = (label, rows, bold) => {
+    const row = tot.addRow([label, rows.length, ...moneyCols.map((x) => sumOf(rows, x.i))]);
+    moneyCols.forEach((x, k) => { row.getCell(3 + k).numFmt = MONEY; });
+    if (bold) { row.font = { bold: true }; row.eachCell((cell) => { cell.border = { top: { style: 'medium' } }; }); }
+  };
+  for (const name of names) addTot(name, groups.get(name), false);
+  if (body.rows.length) addTot('GRAND TOTAL', body.rows, true);
+  tot.views = [{ state: 'frozen', ySplit: 1 }];
+  const notes = body.notes || [];
+  if (notes.length && !(body.about && body.about.sections.length)) {
+    tot.addRow([]);
+    for (const t of notes) { const n = tot.addRow([t]); n.getCell(1).font = { italic: true, size: 10 }; }
+  }
+
+  // About tab (always last).
+  const sections = body.about && body.about.sections.length ? [...body.about.sections] : [];
+  if (sections.length && notes.length) sections.push({ heading: 'Notes for this run', lines: notes });
+  if (sections.length) {
     const about = wb.addWorksheet('About this report', { pageSetup: { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
     about.getColumn(1).width = 110;
-    const t = about.addRow(['About this report']);
-    t.getCell(1).font = { bold: true, size: 16 };
+    about.addRow(['About this report']).getCell(1).font = { bold: true, size: 16 };
     about.addRow(['']);
-    for (const sec of body.about.sections) {
+    for (const sec of sections) {
       const h = about.addRow([sec.heading]);
       h.getCell(1).font = { bold: true, size: 12 };
       h.getCell(1).fill = BAND_FILL;
