@@ -37,6 +37,37 @@ function wrappedLine(sheet, row, lastCol, text, font, fill = 0.95) {
   return row;
 }
 
+// "About this report" tab: plain-text explanation, one cell per line (no merged cells).
+const CUSTOMER_ABOUT_LINES = [
+  ['title', 'About this statement'],
+  ['text', 'This statement lists every open invoice on your account with Epic Blade & Industrial Solutions, LLC, as of the date at the top of the Statement tab.'],
+  ['text', ''],
+  ['head', 'How to read it'],
+  ['bullet', 'Days Past Due shows how many days late an invoice is. "Current" means it is open but not due yet.'],
+  ['bullet', 'Credits (credit memos and payments not yet applied) are shown as negative amounts and are subtracted from your balance.'],
+  ['bullet', 'Total balance due is everything open, including invoices not yet due. Past due is the part of it that is late.'],
+  ['bullet', 'Epic Invoice # and Epic Lot # are our numbers. Customer PO # is the purchase order number you gave us.'],
+  ['text', ''],
+  ['head', 'Questions'],
+  ['text', 'Payment processing time is 2 to 3 days, and if you have any questions, contact accounting@epicbladeindustrial.com.'],
+];
+
+function addAboutSheet(workbook, lines) {
+  const sheet = workbook.addWorksheet('About this report');
+  sheet.getColumn(1).width = 110;
+  lines.forEach(([kind, text]) => {
+    const r = sheet.addRow([text]);
+    const c = r.getCell(1);
+    c.alignment = { vertical: 'top', wrapText: true };
+    if (kind === 'title') { c.font = { bold: true, size: 16 }; r.height = 24; }
+    else if (kind === 'head') c.font = { bold: true };
+    if (kind === 'text' || kind === 'bullet') r.height = Math.max(1, Math.ceil(text.length / 105)) * 15;
+  });
+}
+
+// Off by default (Patrick has not decided whether customers should see it): send includeAbout: true to add it.
+const SHOW_ABOUT_DEFAULT = false;
+
 function validate(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return 'Body must be a JSON object';
   const h = body.header;
@@ -218,6 +249,9 @@ async function build(body) {
       row = wrappedLine(sheet, row, ncol, line);
     }
   }
+
+  const showAbout = body.includeAbout === undefined ? SHOW_ABOUT_DEFAULT : body.includeAbout === true;
+  if (showAbout) addAboutSheet(workbook, CUSTOMER_ABOUT_LINES);
 
   const buffer = await workbook.xlsx.writeBuffer();
   return { buffer, fileName: safeFileName(body.outputFileName, 'Statement.xlsx') };

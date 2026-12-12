@@ -15,6 +15,26 @@ const ROW_HEIGHT_FACTOR = 2;
 const BASE_ROW_HEIGHT = 15; // Excel's default row height in points (11 pt font)
 const MAX_COL_WIDTH = 255; // Excel's largest column width
 
+// "About this report" last tab (Patrick, 2026-12-12). Files may go to customers,
+// so the text is customer-friendly. Patrick (2026-12-12): About tabs go on internal
+// reports only, never customer-facing files, so the flag is OFF by default. Opt in
+// with aboutTab=true in the form or env CUSTOMER_USAGE_ABOUT_TAB=on.
+const ABOUT_TAB_DEFAULT = String(process.env.CUSTOMER_USAGE_ABOUT_TAB || 'off').toLowerCase() === 'on';
+const ABOUT_ROWS = [
+  ['About this report', 'title'],
+  ['Purpose', 'head'],
+  ['This report shows how many of each part were used each month, so you can see what is ordered, how it changes over time, and spot parts that slow down or stop.', ''],
+  ['Where the data comes from', 'head'],
+  ['The data comes from Epic Blade\'s accounting system (QuickBooks). Each month QuickBooks produces a Customer Usage Report. It is read automatically and turned into this file. Columns used: the part number, the part description, the customer, the month, and the quantity used.', ''],
+  ['How to read it', 'head'],
+  ['One file per customer: this file covers one customer only, named at the top of the Usage Chart tab with the period it covers.', ''],
+  ['Part: the part number.', ''],
+  ['Description: the part\'s description as entered in QuickBooks (taken from the memo or description field on the transactions; if that is empty, the item\'s own description is used).', ''],
+  ['Month columns (YYYY-MM): quantity used in that month. A blank means none that month.', ''],
+  ['Total columns: the sum of the months for each year, and the overall total.', ''],
+  ['Use the filter arrows on the header row to sort or filter any column. Month columns are grouped, so you can collapse them with the small buttons above the column letters.', ''],
+];
+
 // How many lines a wrapped cell needs at a column width (rough: one width
 // unit is about one character; words that don't fit move to the next line).
 function wrappedLines(value, width) {
@@ -331,6 +351,24 @@ app.post('/format', upload.single('file'), async (req, res) => {
 
     // Clean sheet name
     sheet.name = 'Usage Chart';
+
+    // Last tab: About this report (single column, no merged cells)
+    const aboutFlag = req.body.aboutTab;
+    const includeAbout = aboutFlag == null || aboutFlag === ''
+      ? ABOUT_TAB_DEFAULT
+      : /^(true|on|yes|1)$/i.test(String(aboutFlag).trim());
+    if (includeAbout) {
+      const about = workbook.addWorksheet('About this report');
+      about.getColumn(1).width = 100;
+      for (const [text, kind] of ABOUT_ROWS) {
+        const row = about.addRow([text]);
+        const cell = row.getCell(1);
+        cell.alignment = { vertical: 'top', wrapText: true };
+        if (kind === 'title') cell.font = { bold: true, size: 16 };
+        else if (kind === 'head') cell.font = { bold: true, size: 12 };
+        if (!kind) row.height = Math.max(1, wrappedLines(text, 100)) * BASE_ROW_HEIGHT + 4;
+      }
+    }
 
     const buffer = await workbook.xlsx.writeBuffer();
 

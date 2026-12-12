@@ -368,7 +368,7 @@ test('POST /format/closed-fa builds the report', async () => {
   assert.equal(sheet.getCell('A1').font.size, 16);
   assert.equal(sheet.getCell('A2').value, 'As of October 22, 2026');
   assert.equal(sheet.getCell('A2').font.italic, true);
-  const headers = ['Customer', 'FA #', 'Lot #', 'Description', 'Amount', 'Ordered', 'Shipped', 'Days to ship', 'Status', 'Outcome (e.g. CEB, Cancelled, Passed, Failed, Pending)', 'Note'];
+  const headers = ['Customer', 'FA #', 'Lot #', 'Customer PO #', 'Description', 'Amount', 'Ordered', 'Shipped', 'Days since invoicing', 'Status', 'Outcome (e.g. CEB, Cancelled, Passed, Failed, Pending)', 'Note'];
   headers.forEach((h, i) => {
     const c = sheet.getCell(3, i + 1);
     assert.equal(c.value, h);
@@ -381,57 +381,57 @@ test('POST /format/closed-fa builds the report', async () => {
   // Customer divider rows carry the subtotals: Acme row 4 (3 trials), Beta row 8 (1 trial)
   assert.equal(sheet.getCell('A4').value, 'Acme Corp');
   assert.equal(sheet.getCell('B4').value, '3 trials');
-  assert.equal(sheet.getCell('E4').value, 13845.6);
-  assert.equal(sheet.getCell('E4').numFmt, '$#,##0.00');
+  assert.equal(sheet.getCell('F4').value, 13845.6);
+  assert.equal(sheet.getCell('F4').numFmt, '$#,##0.00');
   assert.equal(sheet.getCell('A4').font.bold, true);
   assert.equal(sheet.getCell('A4').border.top.style, 'thin');
-  assert.equal(sheet.getCell('K4').border.top.style, 'thin');
+  assert.equal(sheet.getCell('L4').border.top.style, 'thin');
   assert.equal(sheet.getCell('A8').value, 'Beta Industrial LTDA');
   assert.equal(sheet.getCell('B8').value, '1 trial');
-  assert.equal(sheet.getCell('E8').value, 2500.5);
+  assert.equal(sheet.getCell('F8').value, 2500.5);
 
   // Amount + real date (first trial is row 5)
-  const amt = sheet.getCell('E5');
+  const amt = sheet.getCell('F5');
   assert.equal(amt.value, 12345.6);
   assert.equal(amt.numFmt, '$#,##0.00');
-  const ordered = sheet.getCell('F5');
+  const ordered = sheet.getCell('G5');
   assert.ok(ordered.value instanceof Date);
   assert.equal(ordered.value.toISOString().slice(0, 10), '2026-03-15');
   assert.equal(ordered.numFmt, 'mm/dd/yyyy');
 
   // Description wrap, multi-line, top aligned; shipped: several dates stay text, one date is a real date, none is blank
-  const desc = sheet.getCell('D5');
+  const desc = sheet.getCell('E5');
   assert.equal(desc.value, 'Test Widget Trial\nSecond line of notes\nThird line');
   assert.equal(desc.alignment.wrapText, true);
   assert.equal(desc.alignment.vertical, 'top');
-  assert.equal(sheet.getCell('G5').value, '04/01/2026, 04/15/2026, 05/02/2026');
-  assert.equal(sheet.getCell('G5').alignment.wrapText, true);
-  assert.ok(sheet.getCell('G6').value instanceof Date);
-  assert.equal(sheet.getCell('G6').value.toISOString().slice(0, 10), '2026-06-01');
-  assert.equal(sheet.getCell('G6').numFmt, 'mm/dd/yyyy');
-  assert.ok(sheet.getCell('G9').value instanceof Date);
-  assert.ok(!sheet.getCell('G7').value);
-  assert.ok(sheet.getColumn(4).width >= 45);
+  assert.equal(sheet.getCell('H5').value, '04/01/2026, 04/15/2026, 05/02/2026');
+  assert.equal(sheet.getCell('H5').alignment.wrapText, true);
+  assert.ok(sheet.getCell('H6').value instanceof Date);
+  assert.equal(sheet.getCell('H6').value.toISOString().slice(0, 10), '2026-06-01');
+  assert.equal(sheet.getCell('H6').numFmt, 'mm/dd/yyyy');
+  assert.ok(sheet.getCell('H9').value instanceof Date);
+  assert.ok(!sheet.getCell('H7').value);
+  assert.ok(sheet.getColumn(5).width >= 45);
 
-  // Days to ship (number, blank when not shipped), Note, Outcome, Status
-  assert.equal(sheet.getCell('H5').value, 17);
-  assert.equal(sheet.getCell('H6').value, 12);
-  assert.ok(sheet.getCell('H7').value == null);
-  assert.equal(sheet.getCell('K7').value, 'Not shipped; call Bob');
-  assert.equal(sheet.getCell('K9').value, 'New since last report');
-  assert.equal(sheet.getCell('J5').value, 'WON');
-  assert.equal(sheet.getCell('I5').value, 'Converted');
+  // Days since invoicing (number, blank when not shipped), Note, Outcome, Status
+  assert.equal(sheet.getCell('I5').value, 17);
+  assert.equal(sheet.getCell('I6').value, 12);
+  assert.ok(sheet.getCell('I7').value == null);
+  assert.equal(sheet.getCell('L7').value, 'Not shipped; call Bob');
+  assert.equal(sheet.getCell('L9').value, 'New since last report');
+  assert.equal(sheet.getCell('K5').value, 'WON');
+  assert.equal(sheet.getCell('J5').value, 'Converted');
 
   // Remake fill across the row, and only there (notes are not highlighted)
-  for (let n = 1; n <= 11; n++) assert.equal(fillOf(sheet.getCell(6, n)), 'FFF2F2F2');
+  for (let n = 1; n <= 12; n++) assert.equal(fillOf(sheet.getCell(6, n)), 'FFF2F2F2');
   assert.notEqual(fillOf(sheet.getCell('A5')), 'FFF2F2F2');
   assert.notEqual(fillOf(sheet.getCell('A7')), 'FFF2F2F2');
-  assert.equal(fillOf(sheet.getCell('K7')), fillOf(sheet.getCell('A7')));
+  assert.equal(fillOf(sheet.getCell('L7')), fillOf(sheet.getCell('A7')));
 
   // Freeze / autofilter / print setup
   assert.equal(sheet.views[0].state, 'frozen');
   assert.equal(sheet.views[0].ySplit, 3);
-  assert.equal(String(sheet.autoFilter), 'A3:K3');
+  assert.equal(String(sheet.autoFilter), 'A3:L3');
   assert.equal(sheet.pageSetup.orientation, 'landscape');
   assert.equal(sheet.pageSetup.fitToWidth, 1);
   assert.equal(sheet.pageSetup.fitToHeight, 0);
@@ -441,23 +441,23 @@ test('POST /format/closed-fa builds the report', async () => {
 
 test('POST /format/closed-fa: a remake of another customer sits in the original section and counts in its subtotal', async () => {
   const rows = [
-    { ...closedFa.rows[0], shippedDates: [], shipped: '', daysToShip: null },
+    { ...closedFa.rows[0], shippedDates: [], shipped: '', daysSinceInvoice: null },
     { ...closedFa.rows[1], customer: 'Zed Ltd', section: 'Acme Corp', amount: 100 },
   ];
   const { sheet } = await loadSheet(await postJson('/format/closed-fa', { ...closedFa, rows }));
   assert.equal(sheet.rowCount, 3 + 1 + 2);
   assert.equal(sheet.getCell('B4').value, '2 trials');
-  assert.equal(sheet.getCell('E4').value, 12445.6);
+  assert.equal(sheet.getCell('F4').value, 12445.6);
   assert.equal(sheet.getCell('A6').value, 'Zed Ltd');
-  assert.ok(!sheet.getCell('G5').value);
+  assert.ok(!sheet.getCell('H5').value);
 });
 
 test('POST /format/closed-fa works without the round-3 fields (old rows: shipped text, no note)', async () => {
-  const old = closedFa.rows.map(({ shippedDates, daysToShip, note, section, ...rest }) => rest);
+  const old = closedFa.rows.map(({ shippedDates, daysSinceInvoice, note, section, ...rest }) => rest);
   const { sheet } = await loadSheet(await postJson('/format/closed-fa', { ...closedFa, rows: old }));
   assert.equal(sheet.rowCount, 3 + 4 + 2);
-  assert.ok(sheet.getCell('G6').value instanceof Date); // a single "MM/DD/YYYY" text still becomes a date
-  assert.ok(sheet.getCell('H5').value == null);
+  assert.ok(sheet.getCell('H6').value instanceof Date); // a single "MM/DD/YYYY" text still becomes a date
+  assert.ok(sheet.getCell('I5').value == null);
 });
 
 const readPrev = (buf) => fetch(base + '/read/closed-fa', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: buf });
@@ -480,13 +480,13 @@ test('POST /read/closed-fa reads a hand-edited report and an older report withou
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(Buffer.from(await gen.arrayBuffer()));
   const ws = wb.worksheets[0];
-  ws.getCell('J7').value = 'Won - reorder';
-  ws.getCell('K7').value = 'Not shipped; Bob says Friday';
+  ws.getCell('K7').value = 'Won - reorder';
+  ws.getCell('L7').value = 'Not shipped; Bob says Friday';
   let res = await readPrev(Buffer.from(await wb.xlsx.writeBuffer()));
   let { rows } = await res.json();
   assert.equal(rows[2].outcome, 'Won - reorder');
   assert.equal(rows[2].note, 'Not shipped; Bob says Friday');
-  ws.spliceColumns(11, 1); // an old report has no Note column
+  ws.spliceColumns(12, 1); // an old report has no Note column
   res = await readPrev(Buffer.from(await wb.xlsx.writeBuffer()));
   ({ rows } = await res.json());
   assert.equal(rows.length, 4);
@@ -524,7 +524,7 @@ test('POST /format/closed-fa rejects bad bodies with 400', async () => {
     JSON.stringify({ rows: [{ ...good, amount: '5' }] }),
     JSON.stringify({ rows: [{ ...good, remake: 'no' }] }),
     JSON.stringify({ rows: [{ ...good, description: 5 }] }),
-    JSON.stringify({ rows: [{ ...good, daysToShip: '5' }] }),
+    JSON.stringify({ rows: [{ ...good, daysSinceInvoice: '5' }] }),
     JSON.stringify({ rows: [{ ...good, shippedDates: '2026-01-01' }] }),
     JSON.stringify({ rows: [{ ...good, note: 5 }] }),
   ];
@@ -619,23 +619,23 @@ test('closed-fa: summary line in row 2, Outcome dropdown that allows other text,
   const n = closedFa.rows.length;
   assert.match(sheet.getCell('C2').value, new RegExp(`^${n} trials \| \d+ shipped \| \d+ not shipped`));
   assert.equal(sheet.getCell('A2').value, 'As of October 22, 2026');
-  const dv = sheet.getCell('J5').dataValidation;
+  const dv = sheet.getCell('K5').dataValidation;
   assert.equal(dv.type, 'list');
   assert.equal(dv.formulae[0], '"CEB,Cancelled,Passed,Failed,Pending"');
   assert.ok(!dv.showErrorMessage, 'typing other text must not be blocked');
-  const cf = sheet.conditionalFormattings.find((c) => /^J\d+:J\d+$/.test(c.ref));
+  const cf = sheet.conditionalFormattings.find((c) => /^K\d+:K\d+$/.test(c.ref));
   assert.ok(cf, 'conditional formatting on the Outcome column');
-  assert.match(cf.rules[0].formulae[0], /J\d+="CEB".*J\d+="Pending"/);
+  assert.match(cf.rules[0].formulae[0], /K\d+="CEB".*K\d+="Pending"/);
   assert.equal(cf.rules[0].style.fill.bgColor.argb, 'FFFFF2CC');
 });
 
-test('closed-fa: summary counts outcomes and median days; Not carried over sheet and count', async () => {
+test('closed-fa: summary counts outcomes and follow-ups; Not carried over sheet and count', async () => {
   const { summaryLine } = require('../routes/closedFa');
   const rows = [
-    { shipped: '01/02/2026', outcome: 'CEB', daysToShip: 10 }, { shipped: '01/02/2026', outcome: 'ceb', daysToShip: 30 },
-    { shipped: '', outcome: 'Cancelled', daysToShip: null }, { shipped: '', outcome: 'Whatever', daysToShip: null },
+    { shipped: '01/02/2026', outcome: 'CEB', daysSinceInvoice: 10 }, { shipped: '01/02/2026', outcome: 'ceb', daysSinceInvoice: 300 },
+    { shipped: '', outcome: 'Cancelled', daysSinceInvoice: null }, { shipped: '', outcome: 'Whatever', daysSinceInvoice: null },
   ];
-  assert.equal(summaryLine(rows, []), '4 trials | 2 shipped | 2 not shipped | 4 outcomes entered (2 CEB, 1 Cancelled, 1 other) | 0 open | median 20 days to ship');
+  assert.equal(summaryLine(rows, []), '4 trials | 2 shipped | 2 not shipped | 4 outcomes entered (2 CEB, 1 Cancelled, 1 other) | 0 open | 0 to follow up (90+ days since invoicing, no outcome)');
   assert.match(summaryLine(rows, [{}]), /\| 1 typed edit not carried over \(see sheet\)$/);
   const res = await postJson('/format/closed-fa', { ...closedFa, notCarried: [{ faNumber: '50009FA', customer: 'Acme', outcome: 'Won', note: 'typed' }] });
   assert.equal(res.status, 200);
@@ -650,14 +650,14 @@ test('closed-fa: summary counts outcomes and median days; Not carried over sheet
 
 test('closed-fa: a remake showing the original ship date is red; the new header still reads back', async () => {
   const rows = [
-    { customer: 'Acme', faNumber: '1FA', amount: 1, remake: false, ordered: '2026-03-01', shipped: '03/20/2026', shippedDates: ['2026-03-20'], daysToShip: 19 },
-    { customer: 'Acme', faNumber: '2FAR', amount: 1, remake: true, ordered: '2026-04-10', shipped: '03/20/2026', shippedDates: ['2026-03-20'], daysToShip: null, shippedFromOriginal: true },
+    { customer: 'Acme', faNumber: '1FA', amount: 1, remake: false, ordered: '2026-03-01', shipped: '03/20/2026', shippedDates: ['2026-03-20'], daysSinceInvoice: 19 },
+    { customer: 'Acme', faNumber: '2FAR', amount: 1, remake: true, ordered: '2026-04-10', shipped: '03/20/2026', shippedDates: ['2026-03-20'], daysSinceInvoice: null, shippedFromOriginal: true },
   ];
   const res = await postJson('/format/closed-fa', { companyName: 'T', asOfLabel: 'x', rows });
   const { sheet, buf } = await loadSheet(res);
-  assert.notEqual(sheet.getCell('G5').font.color && sheet.getCell('G5').font.color.argb, 'FFC00000');
-  assert.equal(sheet.getCell('G6').font.color.argb, 'FFC00000');
-  assert.equal(sheet.getCell('H6').value, null);
+  assert.notEqual(sheet.getCell('H5').font.color && sheet.getCell('H5').font.color.argb, 'FFC00000');
+  assert.equal(sheet.getCell('H6').font.color.argb, 'FFC00000');
+  assert.equal(sheet.getCell('I6').value, null);
   const { readPreviousReport } = require('../routes/closedFaPrevious');
   assert.deepEqual((await readPreviousReport(buf)).map((r) => r.faNumber), ['1FA', '2FAR']);
 });
@@ -690,7 +690,7 @@ test('closed-fa: Outcome validation and yellow rule cover data rows only, no ove
   assert.ok(cfs.length > 0);
   for (const list of [ranges, cfs]) {
     list.forEach((a, i) => {
-      assert.equal(a.c1, 'J');
+      assert.ok(['K', 'I'].includes(a.c1));
       for (let r = a.r1; r <= a.r2; r++) assert.ok(!dividers.has(r), `row ${r} is a divider row`);
       list.forEach((b, j) => { if (i < j) assert.ok(!overlap(a, b), `overlapping ranges ${JSON.stringify(a)} ${JSON.stringify(b)}`); });
     });
@@ -717,8 +717,101 @@ test('closed-fa: many customers of varied sizes give exactly one non-overlapping
 test('closed-fa: summary shows entered vs open outcomes', () => {
   const { summaryLine } = require('../routes/closedFa');
   const rows = [
-    { shipped: '01/02/2026', outcome: 'CEB', daysToShip: 10 }, { shipped: '', outcome: 'Remake' }, { shipped: '', outcome: '' },
+    { shipped: '01/02/2026', outcome: 'CEB', daysSinceInvoice: 10 }, { shipped: '', outcome: 'Remake' }, { shipped: '', outcome: '', daysSinceInvoice: 120 },
     { shipped: '', outcome: 'Cancelled' },
   ];
-  assert.equal(summaryLine(rows, []), '4 trials | 1 shipped | 3 not shipped | 2 outcomes entered (1 CEB, 1 Cancelled) | 2 open | median 10 days to ship');
+  assert.equal(summaryLine(rows, []), '4 trials | 1 shipped | 3 not shipped | 2 outcomes entered (1 CEB, 1 Cancelled) | 2 open | 1 to follow up (90+ days since invoicing, no outcome)');
+});
+
+
+test('customer usage: About this report is off by default, aboutTab=true adds it as the last tab, no merges below the header', async () => {
+  const build = async (extra) => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Sheet1');
+    ws.addRow(['Part', 'Company', 'Description', '2026-01', '2026 TOTAL']);
+    ws.addRow(['P-1', 'ACME', 'Blade', 5, 5]);
+    const form = new FormData();
+    form.append('file', new Blob([Buffer.from(await wb.xlsx.writeBuffer())]), 'in.xlsx');
+    form.append('outputFileName', 'out.xlsx');
+    if (extra != null) form.append('aboutTab', extra);
+    const res = await fetch(base + '/format', { method: 'POST', body: form });
+    assert.equal(res.status, 200);
+    const out = new ExcelJS.Workbook();
+    await out.xlsx.load(Buffer.from(await res.arrayBuffer()));
+    return out;
+  };
+  const on = await build('true');
+  assert.deepEqual(on.worksheets.map((w) => w.name), ['Usage Chart', 'About this report']);
+  const merges = Object.values(on.worksheets[0]._merges || {}).map((m) => m.model.top);
+  assert.ok(merges.every((r) => r <= 2), 'only title rows are merged');
+  assert.equal(Object.keys(on.worksheets[1]._merges || {}).length, 0);
+  const off = await build(null);
+  assert.deepEqual(off.worksheets.map((w) => w.name), ['Usage Chart']);
+});
+
+test('About this report tab: always last on the internal report; on the statement only when includeAbout is true; no merges', async () => {
+  const lines = [{ type: 'Invoice', num: '1', date: '2026-08-01', dueDate: '2026-10-01', daysPastDue: 31, openBalance: 100 }];
+  let res = await postJson('/format/ar-overdue', { companyName: 'Co', asOfLabel: 'X', customers: [{ customer: 'A', netPastDue: 100, lines }] });
+  let { wb } = await loadSheet(res);
+  assert.equal(wb.worksheets.length, 2);
+  assert.equal(wb.worksheets[1].name, 'About this report');
+  assert.equal(wb.worksheets[0].name, 'Overdue Invoices');
+  assert.deepEqual(Object.keys(wb.worksheets[1]._merges), []);
+  assert.match(wb.worksheets[1].getCell('A5').value, /SA - Account Statements/);
+
+  const body = { asOfLabel: 'X', outputFileName: 's.xlsx', header: { companyName: 'Co' }, customer: { customer: 'A', totalDue: 100, pastDue: 100, lines } };
+  res = await postJson('/format/statement', body);
+  ({ wb } = await loadSheet(res));
+  assert.equal(wb.worksheets.length, 1, 'off by default');
+  res = await postJson('/format/statement', { ...body, includeAbout: true });
+  ({ wb } = await loadSheet(res));
+  assert.equal(wb.worksheets.length, 2);
+  assert.equal(wb.worksheets[1].name, 'About this report');
+  assert.deepEqual(Object.keys(wb.worksheets[1]._merges), []);
+});
+
+// ---- Closed FA, 2026-12-12 changes: Days since invoicing, Customer PO #, follow-up highlight, About tab ----------
+test('closed-fa: Customer PO # column and Days since invoicing header; blank PO stays blank', async () => {
+  const rows = [
+    { customer: 'Acme', faNumber: '1FA', amount: 1, remake: false, ordered: '2026-03-01', shipped: '03/20/2026', shippedDates: ['2026-03-20'], daysSinceInvoice: 200, po: 'PO-7781' },
+    { customer: 'Acme', faNumber: '2FA', amount: 1, remake: false, ordered: '2026-03-01', shipped: '', shippedDates: [] },
+  ];
+  const { sheet } = await loadSheet(await postJson('/format/closed-fa', { companyName: 'T', asOfLabel: 'x', rows }));
+  assert.equal(sheet.getCell('D3').value, 'Customer PO #');
+  assert.equal(sheet.getCell('I3').value, 'Days since invoicing');
+  assert.equal(sheet.getCell('D5').value, 'PO-7781');
+  assert.ok(!sheet.getCell('D6').value);
+  assert.equal(sheet.getCell('I5').value, 200);
+  assert.equal((await postJson('/format/closed-fa', { companyName: 'T', asOfLabel: 'x', rows: [{ ...rows[0], po: 5 }] })).status, 400);
+});
+
+test('closed-fa: Days since invoicing is highlighted by a rule only when it is 90+ and the Outcome is blank (or Remake)', async () => {
+  const JSZip = require('jszip');
+  const res = await postJson('/format/closed-fa', closedFa);
+  const zip = await JSZip.loadAsync(Buffer.from(await res.arrayBuffer()));
+  const xml = await zip.file('xl/worksheets/sheet1.xml').async('string');
+  const cfs = [...xml.matchAll(/<conditionalFormatting sqref="(I\d+:I\d+)">.*?<formula>(.*?)<\/formula>/g)];
+  assert.ok(cfs.length > 0, 'a rule on column I');
+  assert.match(cfs[0][2].replace(/&gt;/g, '>').replace(/&quot;/g, '"'), /AND\(ISNUMBER\(I\d+\),I\d+>=90,OR\(TRIM\(K\d+\)="",TRIM\(K\d+\)="Remake"\)\)/);
+  const { sheet } = await loadSheet(await postJson('/format/closed-fa', closedFa));
+  const cf = sheet.conditionalFormattings.find((c) => /^I\d+:I\d+$/.test(c.ref));
+  assert.equal(cf.rules[0].style.fill.bgColor.argb, 'FFF8CBAD');
+  // the rule never covers divider rows and does not overlap another I range
+  const ranges = cfs.map((m) => cellsOf(m[1]));
+  ranges.forEach((a, i) => ranges.forEach((b, j) => { if (i < j) assert.ok(!overlap(a, b)); }));
+});
+
+test('closed-fa: About this report is the last tab and the table has no merged cells from the header down', async () => {
+  const res = await postJson('/format/closed-fa', { ...closedFa, notCarried: [{ faNumber: '50009FA', customer: 'Acme', outcome: 'Won', note: 'x' }] });
+  const { wb, sheet } = await loadSheet(res);
+  const names = wb.worksheets.map((w) => w.name);
+  assert.deepEqual(names, ['Closed FA', 'Not carried over', 'About this report']);
+  const about = wb.getWorksheet('About this report');
+  const text = about.getSheetValues().flat().filter(Boolean).join('\n');
+  for (const word of ['follow up on closed first articles', 'SA - Closed FA', 'P. O. #', 'Lot Number', 'remake', '90']) assert.ok(text.includes(word), word);
+  assert.equal(Object.keys(about.model.merges || {}).length || (about.model.merges || []).length, 0);
+  const merges = sheet.model.merges || [];
+  for (const m of merges) assert.ok(parseInt(/\d+/.exec(m)[0], 10) <= 2, `merge below the title area: ${m}`);
+  const plain = await loadSheet(await postJson('/format/closed-fa', closedFa));
+  assert.equal(plain.wb.worksheets.at(-1).name, 'About this report');
 });
