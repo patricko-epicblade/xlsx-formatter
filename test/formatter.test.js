@@ -41,6 +41,7 @@ function saveExample(name, buf) {
 }
 
 const fillOf = (cell) => cell.fill && cell.fill.fgColor && cell.fill.fgColor.argb;
+const DISCLAIMER_TEXT = 'Payment processing time is 2 to 3 days, and if you have any questions, contact accounting@epicbladeindustrial.com.';
 const MONEY = '$#,##0.00;($#,##0.00)';
 
 test('POST /format/ar-overdue builds the internal report', async () => {
@@ -62,8 +63,8 @@ test('POST /format/ar-overdue builds the internal report', async () => {
   assert.equal(sheet.getCell('A2').value, 'As of October 12, 2026');
   assert.equal(sheet.getCell('A2').font.italic, true);
 
-  const headers = ['Customer', 'Invoice #', 'Invoice Date', 'Due Date', 'Days Past Due',
-    'Open Balance', 'PO #', 'Terms', 'Lot #'];
+  const headers = ['Customer', 'Epic Invoice #', 'Invoice Date', 'Due Date', 'Days Past Due',
+    'Open Balance', 'Customer PO #', 'Terms', 'Epic Lot #'];
   headers.forEach((h, i) => {
     const c = sheet.getCell(3, i + 1);
     assert.equal(c.value, h);
@@ -173,9 +174,9 @@ test('POST /format/statement with empty address/remit shows placeholders', async
     assert.equal(sheet.getCell('A1').font.size, 18);
     assert.equal(sheet.getCell('A1').font.bold, true);
   }
-  assert.equal(sheet.getCell('E1').value, 'STATEMENT');
-  assert.equal(sheet.getCell('E1').font.size, 20);
-  assert.equal(sheet.getCell('E2').value, 'Date: October 12, 2026');
+  assert.equal(sheet.getCell('H1').value, 'STATEMENT');
+  assert.equal(sheet.getCell('H1').font.size, 20);
+  assert.equal(sheet.getCell('H2').value, 'Date: October 12, 2026');
 
   assert.equal(sheet.getCell('A2').value, '[address to come]');
   assert.equal(sheet.getCell('A2').font.italic, true);
@@ -183,7 +184,7 @@ test('POST /format/statement with empty address/remit shows placeholders', async
   assert.equal(sheet.getCell('A5').value, 'Acme Corp');
   assert.equal(sheet.getCell('A5').font.bold, true);
 
-  ['Invoice #', 'Invoice Date', 'Due Date', 'Days Past Due', 'Open Balance', 'PO #', 'Terms', 'Lot #']
+  ['Epic Invoice #', 'Invoice Date', 'Due Date', 'Days Past Due', 'Open Balance', 'Customer PO #', 'Terms', 'Epic Lot #']
     .forEach((h, i) => {
       const c = sheet.getCell(7, i + 1);
       assert.equal(c.value, h);
@@ -206,6 +207,8 @@ test('POST /format/statement with empty address/remit shows placeholders', async
   assert.equal(sheet.getCell('E12').value, 3261.05);
   assert.equal(sheet.getCell('E12').numFmt, MONEY);
   assert.equal(sheet.getCell('E12').border.top.style, 'thin');
+  // Disclaimer: one line, right under the totals (after one blank row)
+  assert.equal(sheet.getCell('A14').value, DISCLAIMER_TEXT);
 
   // No remit-to text: the section is left off, with no placeholder
   const texts = [];
@@ -305,7 +308,7 @@ test('customer usage: columns fit their content, descriptions wrap, double rows,
   assert.ok(sheet.getRow(5).height > 30, 'a description longer than the column makes its row taller');
 });
 
-test('long remit-to and address lines wrap across A:H instead of clipping', async () => {
+test('long remit-to and address lines word-wrap onto extra rows, with no merged cells', async () => {
   const longRemit = 'Remit by ACH to Example Bank, routing 000000000, account 000000000, ' + 'reference the invoice number. '.repeat(5);
   const longAddr = '1234 Very Long Street Name Boulevard, Building 7, Suite 900, Some Extremely Long City Name, ST 00000-0000, Country';
   const res = await postJson('/format/statement', {
@@ -316,22 +319,14 @@ test('long remit-to and address lines wrap across A:H instead of clipping', asyn
   });
   assert.equal(res.status, 200);
   const { sheet } = await loadSheet(res);
-  assert.equal(longRemit.slice(0, 200).length, 200);
-
-  let remitRow;
-  sheet.eachRow((r, n) => { if (String(r.getCell(1).value).startsWith('Remit by ACH')) remitRow = n; });
-  assert.ok(remitRow, 'remit line present');
-  const remit = sheet.getCell(remitRow, 1);
-  assert.equal(remit.value.length, 200);
-  assert.ok(remit.alignment.wrapText);
-  assert.equal(sheet.getCell(remitRow, 8).master.address, `A${remitRow}`, 'merged through H');
-  assert.ok(sheet.getRow(remitRow).height >= 30, "row tall enough for 2+ lines");
-
-  const addr = sheet.getCell('A3');
-  assert.equal(addr.value, longAddr);
-  assert.ok(addr.alignment.wrapText);
-  assert.equal(sheet.getCell('H3').master.address, 'A3');
-  assert.ok(sheet.getRow(3).height >= 30);
+  assert.deepEqual(Object.keys(sheet._merges), [], 'no merged cells anywhere');
+  const texts = [];
+  sheet.eachRow((r) => texts.push(String(r.getCell(1).value)));
+  // the long text is split across rows and nothing is lost
+  const after = texts.slice(texts.indexOf('Remit to / how to pay:') + 1).join(' ').replace(/\s+/g, ' ').trim();
+  assert.equal(after, longRemit.slice(0, 200).replace(/\s+/g, ' ').trim());
+  assert.ok(texts.some((t) => t.startsWith('1234 Very Long Street')));
+  assert.ok(texts.join(' ').includes('Country'));
 });
 
 test('Content-Disposition is safe for non-Latin-1 file names', async () => {
@@ -576,7 +571,8 @@ test('POST /format/statement with totalDue lists not-yet-due lines as Current an
   // 100 past due less the 150 credit floors at zero
   assert.equal(sheet.getCell('A15').value, 'Past due after credits');
   assert.equal(sheet.getCell('E15').value, 0);
-  assert.equal(sheet.getCell('A17').value, 'Remit to / how to pay:');
+  assert.equal(sheet.getCell('A17').value, DISCLAIMER_TEXT);
+  assert.equal(sheet.getCell('A19').value, 'Remit to / how to pay:');
 });
 
 test('POST /format/statement: no "after credits" line without credits; a credit with no type or number says "Credit"', async () => {

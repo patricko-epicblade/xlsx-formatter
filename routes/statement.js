@@ -7,24 +7,34 @@ const {
 
 const LOGO_PATH = path.join(__dirname, '..', 'assets', 'logo.png');
 const HEADERS = [
-  'Invoice #', 'Invoice Date', 'Due Date', 'Days Past Due', 'Open Balance', 'PO #', 'Terms', 'Lot #',
+  'Epic Invoice #', 'Invoice Date', 'Due Date', 'Days Past Due', 'Open Balance', 'Customer PO #', 'Terms', 'Epic Lot #',
 ];
-const WIDTHS = [14, 14, 14, 15, 16, 14, 14, 12];
+const WIDTHS = [16, 14, 14, 15, 16, 16, 14, 13];
+// Shown under the totals on every statement (Patrick, 2026-12-12). It replaces the older remit-to
+// "please reach out" wording from AR, so only this one contact line appears.
+const DISCLAIMER = 'Payment processing time is 2 to 3 days, and if you have any questions, contact accounting@epicbladeindustrial.com.';
 const GREY_ITALIC = { italic: true, color: { argb: 'FF808080' } };
 
-// Merge a text line across columns 1..lastCol, wrap it, and size the row to fit.
-// Column width units are roughly one character, so lines = ceil(chars / merged width).
-function wrappedLine(sheet, row, lastCol, text, font) {
+// Write a text line across columns 1..lastCol WITHOUT merging cells (merged cells break sorting and
+// filtering). Long text is word-wrapped into as many rows as it needs. Column width units are
+// roughly one character. Returns the next free row.
+function wrappedLine(sheet, row, lastCol, text, font, fill = 0.95) {
   const width = WIDTHS.slice(0, lastCol).reduce((a, b) => a + b, 0);
-  const str = String(text);
-  const lines = Math.max(1, Math.ceil(str.length / (width * 0.95)));
-  sheet.mergeCells(row, 1, row, lastCol);
-  const cell = sheet.getCell(row, 1);
-  cell.value = str;
-  if (font) cell.font = font;
-  cell.alignment = { horizontal: 'left', vertical: 'top', wrapText: true };
-  const r = sheet.getRow(row);
-  r.height = Math.max(r.height || 0, lines * 15 + (lines > 1 ? 2 : 0));
+  const max = Math.floor(width * fill);
+  const parts = [];
+  let cur = '';
+  for (const word of String(text).split(/\s+/).filter(Boolean)) {
+    if (cur && (cur + ' ' + word).length > max) { parts.push(cur); cur = word; } else cur = cur ? `${cur} ${word}` : word;
+  }
+  if (cur || !parts.length) parts.push(cur);
+  for (const part of parts) {
+    const cell = sheet.getCell(row, 1);
+    cell.value = part;
+    if (font) cell.font = font;
+    cell.alignment = { horizontal: 'left', vertical: 'top' };
+    row++;
+  }
+  return row;
 }
 
 function validate(body) {
@@ -71,7 +81,6 @@ async function build(body) {
 
   // Top-left: logo if the file exists, else company name
   const hasLogo = fs.existsSync(LOGO_PATH);
-  sheet.mergeCells(1, 1, 1, 4);
   if (hasLogo) {
     const imageId = workbook.addImage({ filename: LOGO_PATH, extension: 'png' });
     // Epic Blade logo is ~2.3:1 (assets/logo.png, 640x278); keep that ratio so it isn't squashed.
@@ -85,20 +94,18 @@ async function build(body) {
     sheet.getRow(1).height = 30;
   }
   // Top-right: STATEMENT + date
-  sheet.mergeCells(1, 5, 1, ncol);
-  const t = sheet.getCell(1, 5);
+  // Right-aligned in the last column so the text spills left over the empty cells (no merge).
+  const t = sheet.getCell(1, ncol);
   t.value = 'STATEMENT';
   t.font = { bold: true, size: 20 };
   t.alignment = { horizontal: 'right', vertical: 'middle' };
-  sheet.mergeCells(2, 5, 2, ncol);
-  const d = sheet.getCell(2, 5);
+  const d = sheet.getCell(2, ncol);
   d.value = `Date: ${body.asOfLabel || ''}`;
   d.alignment = { horizontal: 'right', vertical: 'middle' };
 
   // Address lines below the logo / name
   let row = 2;
   if (addressLines.length === 0) {
-    sheet.mergeCells(row, 1, row, 4);
     const a = sheet.getCell(row, 1);
     a.value = '[address to come]';
     a.font = GREY_ITALIC;
@@ -106,8 +113,7 @@ async function build(body) {
   } else {
     for (const line of addressLines) {
       // Row 2 shares the line with the "Date:" cell in E:H, so it can only span A:D.
-      wrappedLine(sheet, row, row === 2 ? 4 : ncol, line);
-      row++;
+      row = wrappedLine(sheet, row, row === 2 ? 4 : ncol, line);
     }
   }
 
@@ -129,7 +135,6 @@ async function build(body) {
   const isCredit = (l) => typeof l.openBalance === 'number' && l.openBalance < 0;
   const hasOverdue = cust.lines.some((l) => typeof l.daysPastDue === 'number');
   const subheading = (text) => {
-    sheet.mergeCells(row, 1, row, ncol);
     const c = sheet.getCell(row, 1);
     c.value = text;
     c.font = { bold: true, italic: true, color: { argb: 'FF595959' } };
@@ -145,7 +150,7 @@ async function build(body) {
       group = lineGroup;
     }
     const r = sheet.getRow(row++);
-    // Credit rows say what they are ("Credit Memo CM-9001", "Payment"), not a blank Invoice # cell.
+    // Credit rows say what they are ("Credit Memo CM-9001", "Payment"), not a blank Epic Invoice # cell.
     const numText = l.num == null ? '' : String(l.num).trim();
     const creditLabel = [String(l.type || '').trim() || 'Credit', numText].filter(Boolean).join(' ');
     const vals = [
@@ -198,6 +203,10 @@ async function build(body) {
     }
   });
 
+  // Disclaimer right under the totals, where the customer reads the amount owed.
+  row++; // blank
+  row = wrappedLine(sheet, row, ncol, DISCLAIMER, { bold: true }, 1.0);
+
   // No remit-to text yet: leave the section off rather than print a placeholder (Patrick,
   // 2026-11-22). validate.js stops statements going past Patrick until the text is set.
   if (remitToLines.length > 0) {
@@ -206,7 +215,7 @@ async function build(body) {
     sheet.getCell(row, 1).font = { bold: true };
     row++;
     for (const line of remitToLines) {
-      wrappedLine(sheet, row++, ncol, line);
+      row = wrappedLine(sheet, row, ncol, line);
     }
   }
 
@@ -215,3 +224,4 @@ async function build(body) {
 }
 
 module.exports = makeRouter({ validate, build });
+module.exports.DISCLAIMER = DISCLAIMER;

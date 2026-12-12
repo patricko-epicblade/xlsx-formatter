@@ -4,10 +4,10 @@ const {
 } = require('./common');
 
 const HEADERS = [
-  'Customer', 'Invoice #', 'Invoice Date', 'Due Date', 'Days Past Due',
-  'Open Balance', 'PO #', 'Terms', 'Lot #',
+  'Customer', 'Epic Invoice #', 'Invoice Date', 'Due Date', 'Days Past Due',
+  'Open Balance', 'Customer PO #', 'Terms', 'Epic Lot #',
 ];
-const WIDTHS = [36, 14, 14, 14, 15, 16, 16, 14, 14];
+const WIDTHS = [36, 16, 14, 14, 15, 16, 16, 14, 13];
 
 function ageFill(days) {
   if (typeof days !== 'number' || days < 1) return null;
@@ -47,8 +47,6 @@ async function build(body) {
 
   sheet.addRow([`Overdue Invoices - ${companyName}`]);
   sheet.addRow([`As of ${asOfLabel}`]);
-  sheet.mergeCells(1, 1, 1, HEADERS.length);
-  sheet.mergeCells(2, 1, 2, HEADERS.length);
   sheet.getRow(1).height = 24;
   sheet.getRow(2).height = 20;
   sheet.getCell(1, 1).font = { bold: true, size: 16 };
