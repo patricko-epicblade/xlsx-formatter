@@ -21,7 +21,7 @@
         "2026-04-15",
         "2026-05-02"
       ],
-      "daysToShip": 17,
+      "daysSinceInvoice": 17,
       "note": "",
       "section": "Acme Corp"
     },
@@ -41,7 +41,7 @@
       "shippedDates": [
         "2026-06-01"
       ],
-      "daysToShip": 12,
+      "daysSinceInvoice": 12,
       "note": "",
       "section": "Acme Corp"
     },
@@ -59,7 +59,7 @@
       "outcome": "",
       "remake": false,
       "shippedDates": [],
-      "daysToShip": null,
+      "daysSinceInvoice": null,
       "note": "Not shipped; call Bob",
       "section": "Acme Corp"
     },
@@ -79,7 +79,7 @@
       "shippedDates": [
         "2026-02-20"
       ],
-      "daysToShip": 19,
+      "daysSinceInvoice": 19,
       "note": "New since last report",
       "section": "Beta Industrial LTDA"
     }

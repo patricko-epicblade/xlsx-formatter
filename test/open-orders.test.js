@@ -60,3 +60,37 @@ test('customer-list: title, sorted unique names, blank mark column with Dena/Eri
   assert.equal(ws.rowCount, 6);
   assert.equal((await post('/format/customer-list', { names: [''] })).status, 400);
 });
+
+test('open-orders: no merged cells from the header row down; noTotal column left out of totals', async () => {
+  const b = sample();
+  b.columns.push({ header: 'Estimate total', type: 'money', noTotal: true });
+  b.rows.forEach((r) => r.cells.push(1000));
+  b.notes = ['A note under the table'];
+  const ws = await load(await post('/format/open-orders', b));
+  assert.deepEqual(Object.keys(ws._merges).map((k) => ws._merges[k].top), [1, 2]); // only the two title rows
+  const col1 = [];
+  ws.eachRow((r) => col1.push(String(r.getCell(1).value)));
+  assert.equal(ws.getRow(col1.indexOf('GRAND TOTAL') + 1).getCell(6).value, null);
+  assert.equal(ws.getRow(col1.indexOf('GRAND TOTAL') + 1).getCell(5).value, 180.5);
+});
+
+test('open-orders: optional last tab "About this report"', async () => {
+  const b = sample();
+  b.about = { sections: [{ heading: 'Purpose', lines: ['A weekly view.'] }] };
+  const res = await post('/format/open-orders', b);
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(Buffer.from(await res.arrayBuffer()));
+  assert.deepEqual(wb.worksheets.map((w) => w.name), ['Open Orders', 'About this report']);
+  assert.equal(wb.worksheets[1].getCell('A3').value, 'Purpose');
+  assert.equal(Object.keys(wb.worksheets[1]._merges).length, 0);
+  b.about = { sections: [{ heading: 1 }] };
+  assert.equal((await post('/format/open-orders', b)).status, 400);
+});
+
+test('customer-list: About tab and merges only above the header', async () => {
+  const res = await post('/format/customer-list', { names: ['A'], about: { sections: [{ heading: 'Purpose', lines: ['x'] }] } });
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(Buffer.from(await res.arrayBuffer()));
+  assert.deepEqual(wb.worksheets.map((w) => w.name), ['Customers', 'About this report']);
+  assert.deepEqual(Object.keys(wb.worksheets[0]._merges).map((k) => wb.worksheets[0]._merges[k].top), [1, 2]);
+});

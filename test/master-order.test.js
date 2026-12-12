@@ -101,3 +101,13 @@ test('master-order: no merged cells, % Used is bold and coloured (over 50 orange
   assert.match(orange.formulae[0], /C4>50/);
   assert.ok(red.priority < orange.priority);
 });
+
+test('master-order: last tab "About this report" exists and has no merged cells', async () => {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(Buffer.from(await (await post({ rows: [row()] })).arrayBuffer()));
+  assert.equal(wb.worksheets[wb.worksheets.length - 1].name, 'About this report');
+  const ab = wb.worksheets[1];
+  assert.deepEqual(Object.keys(ab._merges || {}), []);
+  const text = []; ab.eachRow((r) => text.push(String(r.getCell(1).value)));
+  assert.ok(text.some((t) => /SA - Master Order/.test(t)) && text.some((t) => /Over 50% is orange/.test(t)));
+});

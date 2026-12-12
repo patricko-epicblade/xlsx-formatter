@@ -8,7 +8,10 @@ const SUB_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE7E6E6
 const WARN_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFE699' } };
 const TYPES = ['text', 'money', 'number', 'date'];
 
-// Body: { title, asOfLabel, outputFileName, columns: [{header, type}], rows: [{customer, status, warn?, cells: []}], notes?: [string] }
+// Body: { title, asOfLabel, outputFileName, columns: [{header, type}], rows: [{customer, status, warn?, cells: []}], notes?: [string],
+//        about?: { sections: [{heading, lines: [string]}] } (adds a last tab "About this report") }
+// A column may carry noTotal: true (e.g. an estimate-level amount repeated on several lines) to keep it out of the totals.
+// No merged cells from the header row down (title rows above it may merge) so the table can be sorted.
 function validate(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return 'Body must be a JSON object';
   if (!Array.isArray(body.columns) || body.columns.length === 0) return 'columns must be a non-empty array';
@@ -16,6 +19,7 @@ function validate(body) {
     const c = body.columns[i];
     if (!c || typeof c.header !== 'string') return `columns[${i}].header must be a string`;
     if (c.type != null && !TYPES.includes(c.type)) return `columns[${i}].type must be one of ${TYPES.join(', ')}`;
+    if (c.noTotal != null && typeof c.noTotal !== 'boolean') return `columns[${i}].noTotal must be true or false`;
   }
   if (!Array.isArray(body.rows)) return 'rows must be an array';
   for (let i = 0; i < body.rows.length; i++) {
@@ -26,12 +30,18 @@ function validate(body) {
     if (!Array.isArray(r.cells) || r.cells.length !== body.columns.length) return `rows[${i}].cells must have ${body.columns.length} entries`;
     for (const v of r.cells) if (v != null && typeof v !== 'string' && typeof v !== 'number') return `rows[${i}].cells may only hold strings, numbers or null`;
   }
+  if (body.about != null) {
+    if (typeof body.about !== 'object' || !Array.isArray(body.about.sections)) return 'about.sections must be an array';
+    for (const [i, sec] of body.about.sections.entries()) {
+      if (!sec || typeof sec.heading !== 'string' || !Array.isArray(sec.lines) || sec.lines.some((l) => typeof l !== 'string')) return `about.sections[${i}] needs a heading and a lines array of strings`;
+    }
+  }
   return null;
 }
 
 async function build(body) {
   const cols = [{ header: 'Customer', type: 'text', w: 28 }, { header: 'Estimate status', type: 'text', w: 16 },
-    ...body.columns.map((c) => ({ header: c.header, type: c.type || 'text', w: c.type === 'money' ? 15 : c.type === 'date' ? 13 : c.type === 'number' ? 11 : 20 }))];
+    ...body.columns.map((c) => ({ header: c.header, type: c.type || 'text', noTotal: !!c.noTotal, w: c.type === 'money' ? 15 : c.type === 'date' ? 13 : c.type === 'number' ? 11 : 20 }))];
   const N = cols.length;
   const wb = new ExcelJS.Workbook();
   const sheet = wb.addWorksheet('Open Orders', {
@@ -64,8 +74,8 @@ async function build(body) {
     else if (type === 'date') { cell.numFmt = DATE_FMT; cell.alignment = { horizontal: 'center', vertical: 'top' }; }
     else cell.alignment = { horizontal: 'left', vertical: 'top', wrapText: true };
   };
-  const hasMoney = cols.some((c) => c.type === 'money');
-  const sums = (rows) => cols.map((c, i) => (c.type === 'money' && i >= 2 ? Math.round(rows.reduce((t, r) => t + (typeof r.cells[i - 2] === 'number' ? r.cells[i - 2] : 0), 0) * 100) / 100 : null));
+  const hasMoney = cols.some((c) => c.type === 'money' && !c.noTotal);
+  const sums = (rows) => cols.map((c, i) => (c.type === 'money' && !c.noTotal && i >= 2 ? Math.round(rows.reduce((t, r) => t + (typeof r.cells[i - 2] === 'number' ? r.cells[i - 2] : 0), 0) * 100) / 100 : null));
   const totalRow = (label, rows, fill, border) => {
     const row = sheet.addRow(sums(rows));
     row.getCell(1).value = label;
@@ -82,9 +92,9 @@ async function build(body) {
   for (const name of names) {
     const rows = groups.get(name);
     const band = sheet.addRow([`${name} (${rows.length} ${rows.length === 1 ? 'line' : 'lines'})`]);
-    sheet.mergeCells(band.number, 1, band.number, N);
     band.getCell(1).font = { bold: true, size: 12 };
-    band.getCell(1).fill = BAND_FILL;
+    band.getCell(1).alignment = { wrapText: false, vertical: 'middle' };
+    for (let n = 1; n <= N; n++) band.getCell(n).fill = BAND_FILL; // text spills across the empty cells; no merge
     for (const r of rows) {
       const vals = [name, r.status || '', ...cols.slice(2).map((c, i) => {
         const v = r.cells[i];
@@ -102,12 +112,25 @@ async function build(body) {
     if (hasMoney) totalRow('GRAND TOTAL', body.rows, false, { top: { style: 'medium' } });
     for (const t of body.notes || []) {
       const note = sheet.addRow([t]);
-      sheet.mergeCells(note.number, 1, note.number, N);
       note.getCell(1).font = { italic: true, size: 10 };
-      note.getCell(1).alignment = { wrapText: true, vertical: 'top' };
+      note.getCell(1).alignment = { wrapText: false, vertical: 'top' }; // spills across; no merge
     }
   }
   sheet.views = [{ state: 'frozen', ySplit: 3 }];
+  if (body.about && body.about.sections.length) {
+    const about = wb.addWorksheet('About this report', { pageSetup: { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+    about.getColumn(1).width = 110;
+    const t = about.addRow(['About this report']);
+    t.getCell(1).font = { bold: true, size: 16 };
+    about.addRow(['']);
+    for (const sec of body.about.sections) {
+      const h = about.addRow([sec.heading]);
+      h.getCell(1).font = { bold: true, size: 12 };
+      h.getCell(1).fill = BAND_FILL;
+      for (const l of sec.lines) about.addRow([l]).getCell(1).alignment = { wrapText: true, vertical: 'top' };
+      about.addRow(['']);
+    }
+  }
   return { buffer: await wb.xlsx.writeBuffer(), fileName: safeFileName(body.outputFileName, 'Open_Orders_All_Customers.xlsx') };
 }
 

@@ -170,6 +170,33 @@ async function build(body) {
   sheet.views = [{ state: 'frozen', ySplit: 3 }];
   sheet.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3, column: N } };
 
+  // Last tab: plain-English notes on where the data comes from and how it is read. No merged cells.
+  const about = workbook.addWorksheet('About this report');
+  about.getColumn(1).width = 120;
+  const sections = [
+    ['About this report', null],
+    ['Purpose', ['See which blanket (master) orders are close to used up, so sales can line up the next order in time.']],
+    ['Where the data comes from', [
+      'QuickBooks emails the scheduled report "SA - Master Order" (a Transaction List by Date, CSV) on the 1st of each month.',
+      'It lists Estimates and Invoices. Columns used: Date, Transaction type, Num, Name, Description, Amount, Lot Number and Estimate status.' + (hasQty ? ' The Qty column is also used.' : ' No Qty column was in the file, so quantities are left out.'),
+    ]],
+    ['How it is read', [
+      'An open master order is an Estimate whose number has an M after the 5-digit number (MFA counts too) and whose status is Accepted or Pending.',
+      'Ordered $ is the estimate amount. Shipped $ is the total of invoices whose Lot Number matches the order. Remaining $ is Ordered $ minus Shipped $.',
+      'Shipped $ is the invoice Amount, so freight and tax on an invoice count as shipped. Orders that share a lot are marked "check by hand".',
+      '% Used is Shipped $ divided by Ordered $. Over 50% is orange and over 80% is red (exactly 50% or 80% keeps the lower colour).',
+    ]],
+    ['Totals', ['The TOTAL row adds every order shown; the "of which Accepted / Pending" rows split it by status.']],
+  ];
+  sections.forEach(([head, lines], i) => {
+    const hr = about.addRow([head]);
+    hr.getCell(1).font = i === 0 ? { bold: true, size: 16 } : { bold: true, size: 12 };
+    if (lines) {
+      for (const t of lines) { const r = about.addRow([t]); r.getCell(1).alignment = { wrapText: true, vertical: 'top' }; }
+      about.addRow([]);
+    } else about.addRow([]);
+  });
+
   const buffer = await workbook.xlsx.writeBuffer();
   return { buffer, fileName: safeFileName(body.outputFileName, 'Customer_Open_Master_Orders.xlsx') };
 }

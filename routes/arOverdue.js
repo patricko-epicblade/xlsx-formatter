@@ -9,6 +9,41 @@ const HEADERS = [
 ];
 const WIDTHS = [36, 16, 14, 14, 15, 16, 16, 14, 13];
 
+// "About this report" tab: plain-text explanation, one cell per line (no merged cells).
+const ABOUT_LINES = [
+  ['title', 'About this report'],
+  ['text', 'This is the monthly Overdue Invoices report. It is for internal use, to see which customers owe money past the due date and by how much.'],
+  ['text', ''],
+  ['head', 'Where the numbers come from'],
+  ['bullet', 'QuickBooks sends the Open Invoices report by email (named "SA - Account Statements" or "SA - Overdue Invoices") as a CSV file. Nothing is typed in by hand.'],
+  ['bullet', 'Columns read from QuickBooks: Date, Transaction type, Num, Term, Due date, Open balance, Company, Customer full name, Customer PO#, Lot Number.'],
+  ['bullet', 'On this report they appear as: Epic Invoice #, Invoice Date, Due Date, Days Past Due, Open Balance, Customer PO #, Terms, Epic Lot #.'],
+  ['text', ''],
+  ['head', 'How it is worked out'],
+  ['bullet', 'Overdue means unpaid and 1 day or more past the due date, counted from the "as of" date at the top of the Overdue Invoices tab.'],
+  ['bullet', 'Invoices that are open but not yet due are left off this report. They do show on the customer statements as Current.'],
+  ['bullet', 'Credits (credit memos and unapplied payments) are negative amounts. They are subtracted from the customer total, so the total is what the customer really owes past due.'],
+  ['bullet', 'If a customer credits cover their whole overdue balance, the total row says so, and no statement is made for them.'],
+  ['bullet', 'Days Past Due is colored yellow (1 to 30 days), orange (31 to 60) and red (61 or more).'],
+  ['bullet', 'Every customer with an open balance above zero (after credits) also gets a customer statement file, made at the same time.'],
+  ['text', ''],
+  ['head', 'Purpose'],
+  ['text', 'To give the sales and accounting team one list of who is overdue, with the invoice, PO and lot numbers needed to follow up. Customer statements are sent separately and are never sent automatically.'],
+];
+
+function addAboutSheet(workbook, lines) {
+  const sheet = workbook.addWorksheet('About this report');
+  sheet.getColumn(1).width = 110;
+  lines.forEach(([kind, text]) => {
+    const r = sheet.addRow([text]);
+    const c = r.getCell(1);
+    c.alignment = { vertical: 'top', wrapText: true };
+    if (kind === 'title') { c.font = { bold: true, size: 16 }; r.height = 24; }
+    else if (kind === 'head') c.font = { bold: true };
+    if (kind === 'text' || kind === 'bullet') r.height = Math.max(1, Math.ceil(text.length / 105)) * 15;
+  });
+}
+
 function ageFill(days) {
   if (typeof days !== 'number' || days < 1) return null;
   const argb = days <= 30 ? 'FFFFF2CC' : days <= 60 ? 'FFF8CBAD' : 'FFFFC7CE';
@@ -124,6 +159,8 @@ async function build(body) {
     from: { row: 3, column: 1 },
     to: { row: 3, column: HEADERS.length },
   };
+
+  addAboutSheet(workbook, ABOUT_LINES); // always the last tab
 
   const buffer = await workbook.xlsx.writeBuffer();
   return { buffer, fileName: safeFileName(body.outputFileName, 'Overdue_Invoices.xlsx') };

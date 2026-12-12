@@ -1,7 +1,8 @@
 const ExcelJS = require('exceljs');
 const { styleHeaderRow, safeFileName, makeRouter } = require('./common');
 
-// Body: { title, instructions?, outputFileName, names: [string], markHeader?, choices?: [string] }
+// Body: { title, instructions?, outputFileName, names: [string], markHeader?, choices?: [string], about?: { sections: [{heading, lines}] } }
+// The title/instruction rows above the header may merge; nothing from the header row down does, so the table sorts.
 function validate(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return 'Body must be a JSON object';
   if (!Array.isArray(body.names)) return 'names must be an array';
@@ -10,6 +11,12 @@ function validate(body) {
   }
   if (body.choices != null && (!Array.isArray(body.choices) || body.choices.some((c) => typeof c !== 'string' || /[,"]/.test(c)))) {
     return 'choices must be an array of plain strings';
+  }
+  if (body.about != null) {
+    if (typeof body.about !== 'object' || !Array.isArray(body.about.sections)) return 'about.sections must be an array';
+    for (const [i, sec] of body.about.sections.entries()) {
+      if (!sec || typeof sec.heading !== 'string' || !Array.isArray(sec.lines) || sec.lines.some((l) => typeof l !== 'string')) return `about.sections[${i}] needs a heading and a lines array of strings`;
+    }
   }
   return null;
 }
@@ -41,6 +48,19 @@ async function build(body) {
   });
   sheet.views = [{ state: 'frozen', ySplit: 3 }];
   sheet.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3, column: 3 } };
+  if (body.about && body.about.sections.length) {
+    const about = wb.addWorksheet('About this report', { pageSetup: { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+    about.getColumn(1).width = 100;
+    about.addRow(['About this report']).getCell(1).font = { bold: true, size: 16 };
+    about.addRow(['']);
+    for (const sec of body.about.sections) {
+      const h = about.addRow([sec.heading]);
+      h.getCell(1).font = { bold: true, size: 12 };
+      h.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9E1F2' } };
+      for (const l of sec.lines) about.addRow([l]).getCell(1).alignment = { wrapText: true, vertical: 'top' };
+      about.addRow(['']);
+    }
+  }
   return { buffer: await wb.xlsx.writeBuffer(), fileName: safeFileName(body.outputFileName, 'Customer_List.xlsx') };
 }
 

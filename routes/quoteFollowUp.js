@@ -230,6 +230,30 @@ async function build(body) {
     r.height = Math.max(18, 15 * Math.ceil(t.length / 120));
   }
 
+  // ---- About this report tab (last)
+  const ab = workbook.addWorksheet('About this report', { pageSetup: pageSetup(2) });
+  title(ab, `About this report - ${companyName}`, sub, 1);
+  ab.getColumn(1).width = 130;
+  const about = [
+    ['PURPOSE', true],
+    ['A quarterly list of the quotes that were sent but not won, so sales can follow up on the ones still open, biggest opportunity first. It also shows win rate and dollars won by the customer\'s sales person.', false],
+    ['WHERE THE DATA COMES FROM', true],
+    ['The Epic Blade quote spreadsheet on SharePoint, the "2026 Blades Quotes" tab, one line per part. This is not QuickBooks data; nothing here comes from QuickBooks.', false],
+    ['Columns used: Account Manager, Date, Status (Won/Lost), RFQ #, Company, Customer (the contact), Description or Epic Part Number, Annual Quantity, Price, Sell Price, Vendor Cost, Vendor Choice, Annual Opportunity Size, $$ Profit Each.', false],
+    ['HOW IT IS READ', true],
+    ['One quote = one RFQ # for one company. RFQ numbers that differ by a suffix (-1, -2, -3) are separate quotes.', false],
+    ['One status per quote: if any line is Won, the quote is Won; otherwise if any line is Lost, it is Lost; otherwise it is Pending (no outcome yet).', false],
+    ['Only the largest price tier of each part counts in the totals (the Won line if there is one, otherwise the largest quantity). The other tiers are in Part Detail as not counted.', false],
+    ['Annual opportunity = sell price x annual quantity of the counted parts (or the spreadsheet\'s Annual Opportunity Size when filled in). Annual profit = profit each x annual quantity.', false],
+    ['Win Rate groups quotes by the customer\'s sales person (not by Epic Blade staff). See the Notes tab for the detailed rules.', false],
+  ];
+  for (const [t, head] of about) {
+    const r = ab.addRow([t]);
+    r.getCell(1).alignment = { horizontal: 'left', vertical: 'top', wrapText: true };
+    if (head) r.getCell(1).font = { bold: true };
+    r.height = head ? 20 : Math.max(18, 15 * Math.ceil(t.length / 120));
+  }
+
   const buffer = await workbook.xlsx.writeBuffer();
   return { buffer, fileName: safeFileName(body.outputFileName, 'Quote_Follow_Up_Report.xlsx') };
 }

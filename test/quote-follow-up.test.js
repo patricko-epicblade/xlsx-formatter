@@ -37,7 +37,7 @@ test('quote-follow-up: four tabs, summary above the table, house style, filter a
   });
   assert.equal(res.status, 200);
   const wb = await load(res);
-  assert.deepEqual(wb.worksheets.map((w) => w.name), ['Quotes', 'Win Rate', 'Part Detail', 'Notes']);
+  assert.deepEqual(wb.worksheets.map((w) => w.name), ['Quotes', 'Win Rate', 'Part Detail', 'Notes', 'About this report']);
   const q = wb.getWorksheet('Quotes');
   assert.equal(q.getCell(9, 1).fill.fgColor.argb, 'FFBFBFBF');
   assert.equal(q.views[0].ySplit, 9);
