@@ -31,18 +31,18 @@ test('master-order: house style, headers, dollars only when hasQty is false, no 
   assert.match(res.headers.get('content-disposition'), /x\.xlsx/);
   const ws = await load(res);
   assert.equal(ws.name, 'Master Orders');
-  assert.equal(ws.getCell('A1').value, 'Open Master Orders Report - Co');
+  assert.equal(ws.getCell('A1').value, 'Customer Open Master Orders - Co');
   assert.match(String(ws.getCell('C2').value), /^2 open master orders \| \$1,500\.00 remaining \| Accepted 2: \$1,500\.00 remaining \| No Qty/);
   const headers = ws.getRow(3).values.slice(1);
-  assert.deepEqual(headers, ['Customer', 'Order #', 'Lot #', 'Description', 'Status', 'Order date', 'Ordered $', 'Shipped $', 'Remaining $', '% used', 'Shipments', 'Last shipped', 'Days since shipment', 'Note']);
+  assert.deepEqual(headers, ['Customer', 'Sales Order #', '% Used', 'Lot #', 'Description', 'Status', 'Order date', 'Ordered $', 'Shipped $', 'Remaining $', 'Shipments', 'Last shipped', 'Days since shipment', 'Note']);
   assert.equal(ws.getCell(3, 1).fill.fgColor.argb, 'FFBFBFBF');
   assert.equal(ws.views[0].ySplit, 3);
   assert.ok(ws.autoFilter);
-  assert.equal(ws.getCell(4, 4).value, 'Knives'); // first row is an order, no customer subtotal
-  assert.ok(ws.getCell(4, 6).value instanceof Date);
+  assert.equal(ws.getCell(4, 5).value, 'Knives'); // first row is an order, no customer subtotal
+  assert.ok(ws.getCell(4, 7).value instanceof Date);
   assert.notEqual(ws.getCell(5, 1).fill?.fgColor?.argb, 'FFFFF2CC', 'no idle (yellow) row');
   assert.equal(ws.getCell(6, 1).value, 'TOTAL');
-  assert.equal(ws.getCell(6, 9).value, 1500);
+  assert.equal(ws.getCell(6, 10).value, 1500);
   assert.match(String(ws.getCell(8, 1).value), /freight and tax/);
 });
 
@@ -71,7 +71,7 @@ test('master-order: over-shipped rows are red, no customer subtotal rows', async
   const res = await post({ rows: [row({ customer: 'Solo', overShipped: true, remainingAmount: -5 }), row({ customer: 'Two' }), row({ customer: 'Two', orderNum: '33333M' })] });
   const ws = await load(res);
   assert.match(String(ws.getCell('C2').value), /1 over-shipped \(red\)/);
-  assert.equal(ws.getCell(4, 4).value, 'Knives');
+  assert.equal(ws.getCell(4, 5).value, 'Knives');
   assert.equal(ws.getCell(4, 1).fill.fgColor.argb, 'FFF8CBAD');
   assert.equal(ws.getCell(5, 1).value, 'Two'); // an order, not a subtotal
   assert.equal(ws.getCell(7, 1).value, 'TOTAL');
@@ -83,7 +83,21 @@ test('master-order: Accepted and Pending are totalled separately', async () => {
   assert.match(String(ws.getCell('C2').value), /Accepted 1: \$750\.00 remaining \| Pending 1: \$100\.00 remaining/);
   assert.equal(ws.getCell(6, 1).value, 'TOTAL');
   assert.match(String(ws.getCell(7, 1).value), /of which Accepted/);
-  assert.equal(ws.getCell(7, 9).value, 750);
+  assert.equal(ws.getCell(7, 10).value, 750);
   assert.match(String(ws.getCell(8, 1).value), /of which Pending/);
-  assert.equal(ws.getCell(8, 9).value, 100);
+  assert.equal(ws.getCell(8, 10).value, 100);
+});
+
+test('master-order: no merged cells, % Used is bold and coloured (over 50 orange, over 80 red, strictly greater)', async () => {
+  const rows = [row({ percentUsed: 50 }), row({ percentUsed: 50.1 }), row({ percentUsed: 80 }), row({ percentUsed: 80.1 }), row({ percentUsed: 120, overShipped: true })];
+  const ws = await load(await post({ rows }));
+  assert.deepEqual(Object.keys(ws._merges || {}), [], 'no merged cells');
+  assert.equal(ws.getCell(4, 3).font.bold, true);
+  const cf = ws.conditionalFormattings;
+  assert.equal(cf.length, 1);
+  assert.equal(cf[0].ref, 'C4:C8');
+  const [red, orange] = cf[0].rules;
+  assert.match(red.formulae[0], /C4>80/);
+  assert.match(orange.formulae[0], /C4>50/);
+  assert.ok(red.priority < orange.priority);
 });

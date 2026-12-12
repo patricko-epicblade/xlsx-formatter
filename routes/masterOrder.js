@@ -7,6 +7,9 @@ const AMOUNT_FMT = '$#,##0.00;[Red]($#,##0.00)';
 const QTY_FMT = '#,##0.##;[Red](#,##0.##)';
 const SUBTOTAL_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE7E6E6' } };
 const OVER_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8CBAD' } };
+const PCT_ORANGE = 'FFFFC000';
+const PCT_RED = 'FFFF7C80';
+const colLetter = (n) => { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
 const NUMBER_FIELDS = ['orderedAmount', 'shippedAmount', 'remainingAmount'];
 const OPTIONAL_STRINGS = ['orderNum', 'lot', 'description', 'status', 'ordered', 'lastShipped', 'note', 'section'];
 
@@ -42,10 +45,10 @@ async function build(body) {
 
   // Column list; the quantity columns exist only when the QuickBooks report had a Qty column.
   const cols = [
-    { h: 'Customer', w: 28 }, { h: 'Order #', w: 12 }, { h: 'Lot #', w: 16 }, { h: 'Description', w: 50 },
-    { h: 'Status', w: 11 }, { h: 'Order date', w: 13 },
+    { h: 'Customer', w: 28 }, { h: 'Sales Order #', w: 14 }, { h: '% Used', w: 11, k: 'percentUsed', fmt: '0.0"%"' },
+    { h: 'Lot #', w: 16 }, { h: 'Description', w: 50 }, { h: 'Status', w: 11 }, { h: 'Order date', w: 13 },
     { h: 'Ordered $', w: 15, k: 'orderedAmount', fmt: AMOUNT_FMT }, { h: 'Shipped $', w: 15, k: 'shippedAmount', fmt: AMOUNT_FMT },
-    { h: 'Remaining $', w: 15, k: 'remainingAmount', fmt: AMOUNT_FMT }, { h: '% used', w: 9, k: 'percentUsed', fmt: '0.0"%"' },
+    { h: 'Remaining $', w: 15, k: 'remainingAmount', fmt: AMOUNT_FMT },
   ];
   if (hasQty) {
     cols.push({ h: 'Ordered qty', w: 12, k: 'orderedQty', fmt: QTY_FMT }, { h: 'Shipped qty', w: 12, k: 'shippedQty', fmt: QTY_FMT },
@@ -62,11 +65,9 @@ async function build(body) {
       margins: { left: 0.5, right: 0.5, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 }, printTitlesRow: '1:3',
     },
   });
-  sheet.addRow([`Open Master Orders Report - ${companyName}`]);
+  // No merged cells anywhere (so the table sorts by column): the text sits in one cell and runs across the empty cells beside it.
+  sheet.addRow([`Customer Open Master Orders - ${companyName}`]);
   sheet.addRow([`As of ${asOfLabel}`]);
-  sheet.mergeCells(1, 1, 1, N);
-  sheet.mergeCells(2, 1, 2, 2);
-  sheet.mergeCells(2, 3, 2, N);
   sheet.getRow(1).height = 24;
   sheet.getCell(1, 1).font = { bold: true, size: 16 };
   sheet.getCell(1, 1).alignment = { horizontal: 'left', vertical: 'middle' };
@@ -81,8 +82,8 @@ async function build(body) {
   if (!hasQty) summary.push(body.qtyNote || 'No Qty column in the QuickBooks report, so quantities are left out.');
   sheet.getCell(2, 3).value = summary.join(' | ');
   sheet.getCell(2, 3).font = { size: 11 };
-  sheet.getCell(2, 3).alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
-  sheet.getRow(2).height = Math.max(20, 16 * Math.ceil(sheet.getCell(2, 3).value.length / Math.max(60, cols.slice(2).reduce((t, c) => t + c.w, 0) * 0.9)));
+  sheet.getCell(2, 3).alignment = { horizontal: 'left', vertical: 'middle', wrapText: false };
+  sheet.getRow(2).height = 20;
 
   const headerRow = sheet.addRow(cols.map((c) => c.h));
   styleHeaderRow(headerRow);
@@ -103,7 +104,7 @@ async function build(body) {
       row.getCell(at(c.h)).numFmt = c.fmt;
     }
     const ord = sumOf(list, 'orderedAmount');
-    if (ord > 0) { row.getCell(at('% used')).value = Math.round((sumOf(list, 'shippedAmount') / ord) * 1000) / 10; row.getCell(at('% used')).numFmt = '0.0"%"'; }
+    if (ord > 0) { row.getCell(at('% Used')).value = Math.round((sumOf(list, 'shippedAmount') / ord) * 1000) / 10; row.getCell(at('% Used')).numFmt = '0.0"%"'; }
     for (let n = 1; n <= N; n++) {
       const c = row.getCell(n);
       c.font = { bold: true };
@@ -118,7 +119,7 @@ async function build(body) {
       if (c.k) return typeof l[c.k] === 'number' ? l[c.k] : null;
       switch (c.h) {
         case 'Customer': return l.customer;
-        case 'Order #': return str(l.orderNum);
+        case 'Sales Order #': return str(l.orderNum);
         case 'Lot #': return str(l.lot);
         case 'Description': return str(l.description);
         case 'Status': return str(l.status);
@@ -135,6 +136,8 @@ async function build(body) {
       if (l.overShipped) cell.fill = OVER_FILL;
     });
     for (const h of ['Order date', 'Last shipped']) { r.getCell(at(h)).numFmt = DATE_FMT; r.getCell(at(h)).alignment = { horizontal: 'center', vertical: 'middle' }; }
+    const pc = r.getCell(at('% Used'));
+    pc.font = { bold: true, size: 12 };
     r.getCell(at('Description')).alignment = { horizontal: 'left', vertical: 'top', wrapText: true };
     r.getCell(at('Note')).alignment = { horizontal: 'left', vertical: 'top', wrapText: true };
   }
@@ -145,16 +148,30 @@ async function build(body) {
       if (l.length) totalsRow(`  of which ${st}`, l.length, l, false, {});
     }
     const note = sheet.addRow(['Shipped $ is the invoice Amount, so freight and tax on an invoice are counted as shipped. Orders on a shared lot are marked "check by hand".']);
-    sheet.mergeCells(note.number, 1, note.number, N);
     note.getCell(1).font = { italic: true, size: 10 };
-    note.getCell(1).alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+    note.getCell(1).alignment = { horizontal: 'left', vertical: 'middle', wrapText: false };
+  }
+
+  // % Used colours (strictly greater than; over 80 is red and wins over orange). Data rows only, not the totals.
+  if (body.rows.length) {
+    const pcol = colLetter(at('% Used'));
+    const first = 4;
+    const last = 3 + body.rows.length;
+    const range = `${pcol}${first}:${pcol}${last}`;
+    sheet.addConditionalFormatting({
+      ref: range,
+      rules: [
+        { type: 'expression', priority: 1, formulae: [`AND(ISNUMBER(${pcol}${first}),${pcol}${first}>80)`], style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: PCT_RED } }, font: { bold: true, color: { argb: 'FF7F0000' } } }, stopIfTrue: true },
+        { type: 'expression', priority: 2, formulae: [`AND(ISNUMBER(${pcol}${first}),${pcol}${first}>50)`], style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: PCT_ORANGE } }, font: { bold: true, color: { argb: 'FF7F3F00' } } } },
+      ],
+    });
   }
 
   sheet.views = [{ state: 'frozen', ySplit: 3 }];
   sheet.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3, column: N } };
 
   const buffer = await workbook.xlsx.writeBuffer();
-  return { buffer, fileName: safeFileName(body.outputFileName, 'Master_Order_Report.xlsx') };
+  return { buffer, fileName: safeFileName(body.outputFileName, 'Customer_Open_Master_Orders.xlsx') };
 }
 
 module.exports = makeRouter({ validate, build });
